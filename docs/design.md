@@ -2,7 +2,7 @@
 
 ## The idea
 
-The Concord occupies the Earth. You have five people and a ship nobody's looking at. You can't beat an army, so you make it fight everywhere at once.
+The Concord runs the planet Ostra. You have five people and a ship nobody's looking at. You can't beat an army, so you make it fight everywhere at once.
 
 Three things set it apart from XCOM 2:
 
@@ -36,9 +36,20 @@ Squads of four to six on a 20 by 14 grid, with two actions each.
 | Hijack the signal | Unrest there and next door |
 | Cell defence | Saves a cell they've found |
 | Repel boarders | Saves the ship |
+| The strike | The opening. Steals the ship |
 | The Lattice core | Ends the war |
 
 Trades: Saboteur (satchels), Ghost (harder to notice, can vanish), Gunner (pins people down), Slicer (takes over drones), Medic.
+
+**Before you land.** Most jobs have a twist (night, an inspection, a storm, somebody's old friend on guard). Five intel scouts it, and finds a second way in. A cell at 3 strength opens a third. Getting in closer means a longer walk home, except through a cell's door.
+
+**Something extra.** Every job but the opening and the core has an optional second goal: carry out Synth minds, the tax ledger or medical records, steal a sled, take a governor or officer alive, stay on the air, or catch an informer.
+
+## The story
+
+Scenes and story jobs are in `src/rules/story.ts`, and every name on the planet is in `src/rules/world.ts`. The war opens with the dock strike (which can be skipped). Then three story jobs turn up once you've done enough: a shipping list, the works where the player learns the Lattice is made of living minds, and the ward where prisoners are next. A job you fail or ignore comes back. Scenes change with who's still alive.
+
+Some dilemmas come back weeks later because of what you chose.
 
 ## The war
 
@@ -55,7 +66,7 @@ Trades: Saboteur (satchels), Ghost (harder to notice, can vanish), Gunner (pins 
 | Rangers | Soldiers, animation, gunfire, blood, deck kit and lighting, portraits, music and sound. Line of sight, cover and enemy judgement in the rules |
 | Rangers, older version | The previous Kestrel, now the *Redbelly* |
 | The War Atlas | The globe, the relief, region and frontier drawing, and the script that builds regions |
-| New here | Stealth, swarm, graze, carrying the wounded, all nine maps, the campaign, cells, governors, the ship's rooms, research and all the screens |
+| New here | Stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research and all the screens |
 
 ## Balance so far
 
@@ -64,8 +75,8 @@ A simple bot plays missions and whole wars. It wins nearly every light mission a
 ## Next
 
 1. Play it, and tune threat, income and the Lattice clock.
-2. Two or three maps for each mission. There's one of each now, plus its mirror image.
-3. Scouting: hide a region's details until you've spent intel on it.
-4. Gear for each fighter. Upgrades apply to everybody at the moment.
-5. More dilemmas, and stories that carry on from one to the next.
-6. Governors who do something about you, not just sit there with a bonus.
+2. The tech tree in five branches, opened by what you bring home.
+3. Ship combat, about five minutes a fight, when a patrol finds you.
+4. The hulk, Prize crew, Walk them out and Cut the Quiet, and second maps for heist, convoy and sabotage.
+5. The Quiet, the last supper, governors in the finale, and the better ending, which has to be earned.
+6. Crew stories for the five starters.

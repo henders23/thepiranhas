@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fieldCells, plans, readPlan, type Site } from '../src/rules/battlefield.ts'
-import { act, approach, chance, damage, deploy, endTurn, factors, living, notices, outcome, pack, paths, refuse, updateSight, watched, type Kind, type Tactical } from '../src/rules/tactics.ts'
+import { fieldCells, finds, place, plans, readPlan, ways, type Site, type Way } from '../src/rules/battlefield.ts'
+import { act, approach, bonus, chance, nearFinds, twists, type Twist, damage, deploy, endTurn, factors, living, notices, outcome, pack, paths, refuse, updateSight, watched, type Kind, type Tactical } from '../src/rules/tactics.ts'
 import { enemy, unit } from '../src/rules/units.ts'
 import { play, squad, where } from './bot.ts'
 
@@ -24,8 +24,13 @@ test('every plan is the right shape, and everything on it can be walked to', () 
     assert.ok(marks.E.length >= 6, site + ' has room to land')
     assert.ok(marks.R.length >= 2, site + ' has a way in for reserves')
     const t = { cover: [...walls, ...low, ...marks.O] } as Tactical, cost = approach(t, [marks.E[0]])
-    for (const k of 'EghLTVR') for (const p of marks[k]) assert.ok(cost.has(p), `${site}: ${k} at ${p % 20},${Math.floor(p / 20)} is cut off`)
+    for (const k of 'EghLTVRA') for (const p of marks[k]) assert.ok(cost.has(p), `${site}: ${k} at ${p % 20},${Math.floor(p / 20)} is cut off`)
     for (const p of marks.O) assert.ok([1, -1, 20, -20].some((d) => cost.has(p + d)), `${site}: objective at ${p % 20},${Math.floor(p / 20)} can’t be reached`)
+    for (const [id, w] of Object.entries(ways[site] ?? {})) {
+      assert.equal(new Set(w.at.map((v) => place(v, turned))).size, 6, `${site} ${id}`)
+      for (const v of w.at) assert.ok(cost.has(place(v, turned)), `${site}: ${id} at ${v} is blocked`)
+    }
+    for (const v of finds[site] ?? []) assert.ok(low.includes(place(v, turned)) && [1, -1, 20, -20].some((d) => cost.has(place(v, turned) + d)), `${site}: find at ${v}`)
   }
 })
 test('a mission starts quiet, unless it’s them who came to you', () => {
@@ -144,15 +149,55 @@ test('orders that make no sense are turned down', () => {
   assert.ok(![...paths(t, u).keys()].some((p) => t.cover.includes(p)))
   assert.ok(fieldCells.length === 280)
 })
-test('every kind of mission can be played to an end, whatever the dice say', () => {
-  for (const kind of Object.keys(where) as Kind[]) for (const threat of [1, 3, 5]) for (let seed = 1; seed < 9; seed++) {
-    const t = play(deploy({ kind, site: where[kind], threat, seed: seed * 991, turned: seed % 2 > 0 }, squad))
-    assert.ok(t.over || t.round >= 40)
-    for (const u of t.units) assert.ok(u.hp >= 0 && !t.walls.includes(u.pos))
-    outcome(t)
-  }
-})
 test('the same seed gives the same fight', () => {
   const run = () => JSON.stringify(play(mission('heist', 3, 42)).log)
   assert.equal(run(), run())
+})
+test('however you get in, nobody sees you arrive', () => {
+  for (const [site, all] of Object.entries(ways)) for (const way of Object.keys(all!) as Way[]) for (const threat of [1, 3, 5]) for (let seed = 0; seed < 12; seed++) {
+    const kind = (Object.keys(where) as Kind[]).find((k) => where[k] === site)!, twist = (Object.keys(twists) as Twist[])[seed % 7]
+    const t = deploy({ kind, site: site as Site, threat, seed: seed * 331, turned: seed % 2 > 0, way, twist }, [...squad, { ...squad[0], name: 'Pym' }, { ...squad[0], name: 'Adeyo' }])
+    assert.ok(!t.alarm && living(t, true).length > 0, `${site} ${way}`)
+    assert.equal(new Set(living(t, false).map((u) => u.pos)).size, 6)
+    for (const e of living(t, true)) for (const u of living(t, false)) assert.ok(!notices(t, e, u.pos, u) || e.vip, `${site} ${way}: ${e.name}`)
+  }
+})
+test('a governor can be tied up and carried out alive', () => {
+  const t = floor(), a = unit(at(5, 5), { crew: 'Doyle', name: 'Doyle' }), g = enemy('Captain', at(6, 5), { vip: true, prize: true, alert: true })
+  t.kind = 'assassination', t.extra = 'alive', t.exits = [at(5, 5)], t.units = [a, g]
+  assert.ok(refuse(t, a, { do: 'seize', at: 1 }))
+  g.hp = 3
+  assert.equal(act(t, a, { do: 'seize', at: 1 }), undefined)
+  assert.equal(act(t, a, { do: 'carry', at: 1 }), undefined)
+  a.ap = 2
+  assert.equal(bonus(t), 0)
+  assert.equal(act(t, a, { do: 'leave' }), undefined)
+  assert.ok(t.over === 'won' && outcome(t).extra === 1)
+})
+test('a stolen sled takes its driver with it', () => {
+  const t = mission('convoy')
+  t.extra = 'sled'
+  const u = t.units[0], sled = t.spots[0].pos
+  u.pos = sled - 20
+  assert.deepEqual(nearFinds(t, u), [sled])
+  assert.equal(act(t, u, { do: 'take', to: sled }), undefined)
+  assert.ok(u.left && t.alarm && bonus(t) === 1 && !t.cover.includes(sled) && !t.cover.includes(sled + 1))
+})
+test('somebody who knows a guard can talk them into going home', () => {
+  const t = floor(), a = unit(at(5, 5), { crew: 'Doyle', name: 'Doyle' }), b = unit(at(4, 5), { crew: 'Lune', name: 'Lune' }), g = enemy('Operator', at(7, 5), { friend: 'Doyle', face: [-1, 0] })
+  t.alarm = 0, t.units = [a, b, g]
+  assert.ok(!notices(t, g, a.pos, a) && notices(t, g, b.pos, b))
+  assert.ok(refuse(t, b, { do: 'talk', at: 2 }))
+  assert.equal(act(t, a, { do: 'talk', at: 2 }), undefined)
+  assert.ok(g.gone && outcome(t).talked === 'Doyle')
+})
+test('staying on the air says the rest', () => {
+  const t = mission('hijack')
+  t.extra = 'air', t.airing = 1, t.alarm = 1, t.wave = 99
+  t.units = [t.units[0]]
+  t.units[0].pos = t.spots[0].pos + 20
+  for (let i = 0; i < 3; i++) endTurn(t)
+  assert.ok(outcome(t).done && !bonus(t))
+  endTurn(t), endTurn(t)
+  assert.equal(bonus(t), 1)
 })

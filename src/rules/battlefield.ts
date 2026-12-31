@@ -175,8 +175,62 @@ export const plans = {
       '..C.....#...O...#.RR',
     ],
   },
+  // A is the ramp of the ship they're about to steal.
+  dock: {
+    name: 'Dock seven', look: 'dock', rows: [
+      'RR..C......C....####',
+      'R.....##.....C..####',
+      '...C..##..g.....O###',
+      'EE.........C.....###',
+      'EE.C......##..C...##',
+      'EE....C...##......AA',
+      'EE..........h..C..AA',
+      'EE.C..##.......C..AA',
+      'EE....##..C.......AA',
+      'EE.C.........##...##',
+      '......C..g...##..###',
+      '....##.....C....O###',
+      'R...##..C......C####',
+      'RR......C...C...####',
+    ],
+  },
 } satisfies Record<string, { name: string; look: string; rows: string[] }>
 export type Site = keyof typeof plans
+
+// Other ways in, as [across, down], nearest the job first. `side` is one you find by looking, and `cell` is one somebody
+// opens for you. The drop ship only ever lands in one place, so getting in closer means a longer walk home.
+type Tile = readonly [number, number]
+export type Way = 'front' | 'side' | 'cell'
+export const ways: Partial<Record<Site, Partial<Record<Way, { name: string; does: string; at: Tile[] }>>>> = {
+  works: {
+    side: { name: 'The river bank', does: 'Comes up behind the yard', at: [[3, 13], [2, 13], [1, 12], [1, 13], [0, 12], [0, 13]] },
+    cell: { name: 'The storm drain', does: 'Opens inside the works, by the loading bay', at: [[15, 13], [14, 13], [16, 13], [13, 13], [12, 13], [17, 13]] },
+  },
+  vault: {
+    side: { name: 'The back lane', does: 'Along the south wall, where the bins are', at: [[8, 13], [9, 13], [7, 13], [6, 13], [5, 13], [4, 13]] },
+    cell: { name: 'The laundry van', does: 'Parked against the east wall. Nobody checks it', at: [[17, 8], [17, 9], [17, 7], [18, 9], [18, 8], [17, 10]] },
+  },
+  prison: {
+    side: { name: 'A hole in the wire', does: 'At the south end, past the floodlights', at: [[2, 12], [1, 12], [1, 11], [0, 12], [1, 13], [0, 13]] },
+    cell: { name: 'A guard who’s been paid', does: 'Leaves a door open on the lower block', at: [[14, 11], [15, 11], [14, 10], [15, 10], [14, 9], [16, 9]] },
+  },
+  residence: {
+    side: { name: 'The garden wall', does: 'Over the top, on the south side', at: [[11, 12], [10, 13], [11, 13], [12, 12], [12, 13], [9, 13]] },
+    cell: { name: 'The kitchen', does: 'In with the vegetables', at: [[7, 9], [7, 7], [6, 9], [5, 7], [5, 9], [4, 9]] },
+  },
+  road: {
+    side: { name: 'The bluff', does: 'High ground, looking down on the road', at: [[14, 11], [15, 11], [16, 11], [14, 12], [15, 12], [16, 12]] },
+    cell: { name: 'The road gang', does: 'Six people in orange, leaning on shovels', at: [[8, 4], [9, 4], [8, 3], [9, 3], [11, 4], [11, 3]] },
+  },
+  tower: {
+    side: { name: 'The service road', does: 'Up the east side, close to where their reserves land', at: [[17, 9], [18, 9], [17, 10], [18, 10], [19, 9], [19, 10]] },
+    cell: { name: 'The cable shaft', does: 'Comes up inside, through the floor', at: [[8, 5], [8, 4], [7, 4], [9, 4], [6, 4], [6, 5]] },
+  },
+  core: { side: { name: 'The south gate', does: 'Fewer steps from two of the pillars', at: [[1, 13], [1, 12], [1, 11], [0, 13], [0, 12], [0, 11]] } },
+}
+// Things worth stopping for. Each one stands where there'd have been a crate.
+export const finds: Partial<Record<Site, Tile[]>> = { works: [[14, 8], [14, 6], [16, 10]], vault: [[14, 6]], prison: [[15, 7]] }
+export const place = ([x, y]: Tile, turned = false) => y * fieldWidth + (turned ? fieldWidth - 1 - x : x)
 
 export type Battlefield = {
   site: Site
@@ -201,7 +255,7 @@ export function readPlan(site: Site, turned = false): Ground {
   sizeField(rows[0].length, rows.length)
   const at = (letters: string) => fieldCells.filter((p) => letters.includes(rows[Math.floor(p / fieldWidth)][p % fieldWidth]))
   const marks: Record<string, number[]> = {}
-  for (const k of 'ERghLTOV') marks[k] = at(k)
+  for (const k of 'ERghLTOVA') marks[k] = at(k)
   return {
     field: { site, look: plans[site].look, doors: at('D'), raised: at('+'), broken: [], tanks: at('X'), sight: new Set(), loft: new Set(), steps: [], gone: [], generator: -1 },
     walls: at('#'), low: at('CX'), marks,

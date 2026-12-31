@@ -1,6 +1,6 @@
 # The Piranhas
 
-A turn-based strategy game in the browser. You run a small crew of rebels from a stolen ship, the *Redbelly*, hidden in the debris around an occupied Earth. Fight small squad missions, build up rebel cells in eighteen regions, and start a planet-wide rising before the Concord finishes the Lattice, the surveillance network that will find you.
+A turn-based strategy game in the browser. You run a small crew of rebels from a stolen ship, the *Redbelly*, hidden in the debris around an occupied planet called Ostra. Fight small squad missions, build up rebel cells in eighteen regions, and start a planet-wide rising before the Concord finishes the Lattice, the surveillance network that will find you.
 
 One piranha is nothing. A swarm strips a giant.
 

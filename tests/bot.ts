@@ -1,9 +1,12 @@
-import { act, achieved, approach, canKnife, chance, distance, endTurn, living, nearFallen, nearHeld, nearSpots, noWayOut, notices, ours, patchable, paths, refuse, shelter, targets, damage, hackable, type Order, type Tactical, type Unit } from '../src/rules/tactics.ts'
+import { act, achieved, approach, canKnife, chance, distance, endTurn, living, nearFallen, nearHeld, nearSpots, noWayOut, notices, ours, patchable, paths, refuse, shelter, targets, damage, hackable, nearFinds, nearFriend, seizable, type Order, type Tactical, type Unit } from '../src/rules/tactics.ts'
 
 export const squad = [{ name: 'Doyle', rank: 0, trait: 'steady' as const }, { name: 'Crake', rank: 0, trait: 'quiet' as const }, { name: 'Baptiste', rank: 0, trait: 'tough' as const }, { name: 'Lune', rank: 0, trait: 'quick' as const }]
 export { sites as where } from '../src/rules/tactics.ts'
 // Plays a mission about as well as somebody on their second go. For finding crashes, and for balance.
-export function play(t: Tactical, rounds = 40) {
+// A greedy one goes for the something extra as well.
+let greedy = false
+export function play(t: Tactical, rounds = 40, more = false) {
+  greedy = more
   while (!t.over && t.round < rounds) {
     for (let n = 0; n < 60 && !t.over; n++) {
       const u = ours(t).find((v) => v.ap > 0)
@@ -20,6 +23,13 @@ function think(t: Tactical, u: Unit): Order {
   const foes = targets(t, u).sort((a, b) => value(t, u, b) - value(t, u, a))
   const knife = living(t, true).find((e) => canKnife(t, u, e) && (!e.alert || e.hp <= u.knife))
   if (knife && u.role === 'Fighter' && !u.turned && u.crew) { const o = ok({ do: 'knife', at: i(t, knife) }); if (o) return o }
+  if (greedy && u.crew && !u.turned) {
+    const friend = nearFriend(t, u)[0], prize = seizable(t, u)[0], find = nearFinds(t, u)[0]
+    const o = (friend && ok({ do: 'talk', at: i(t, friend) })) || (prize && ok({ do: 'seize', at: i(t, prize) })) || (find !== undefined && (t.extra !== 'sled' || t.spots.filter((s) => !s.done).length < 2) && ok({ do: 'take', to: find }))
+    if (o) return o
+    const tied = nearFallen(t, u).find((v) => v.prize)
+    if (tied && !noWayOut(t) && ok({ do: 'carry', at: i(t, tied) })) return { do: 'carry', at: i(t, tied) }
+  }
   const done = achieved(t) || (t.cleared && t.kind === 'convoy')
   if ((done || u.role === 'Captive') && !noWayOut(t) && ok({ do: 'leave' })) return { do: 'leave' }
   const held = nearHeld(t, u)[0]
@@ -36,7 +46,8 @@ function think(t: Tactical, u: Unit): Order {
     if (foes[0] && (u.ap === 1 || value(t, u, foes[0]) > 2.2) && ok({ do: 'shoot', at: i(t, foes[0]) })) return { do: 'shoot', at: i(t, foes[0]) }
   }
   // Where next: the job, then the way out.
-  const goals = done || (u.role === 'Captive' && !noWayOut(t)) ? t.exits : t.kind === 'prison' && t.units.some((v) => v.held) ? t.units.filter((v) => v.held).map((v) => v.pos) : t.kind === 'assassination' ? t.units.filter((v) => v.vip && v.hp > 0 && !v.gone).map((v) => v.pos) : t.airing ? [t.spots[0].pos] : t.spots.filter((s) => !s.done).map((s) => s.pos)
+  const loose = greedy && !u.load && u.carrying < 0 && u.crew ? t.finds.filter((f) => f.by < 0 && f.pos >= 0).map((f) => f.pos) : []
+  const goals = loose.length && t.units.filter((v) => v.crew).indexOf(u) < loose.length ? loose : done || (u.role === 'Captive' && !noWayOut(t)) ? t.exits : t.kind === 'prison' && t.units.some((v) => v.held) ? t.units.filter((v) => v.held).map((v) => v.pos) : t.kind === 'assassination' ? t.units.filter((v) => v.vip && v.hp > 0 && !v.gone).map((v) => v.pos) : t.airing ? [t.spots[0].pos] : t.spots.filter((s) => !s.done).map((s) => s.pos)
   const cost = approach(t, goals.length ? goals : t.exits), guards = living(t, true)
   const routes = [...paths(t, u)].filter(([p, r]) => r.length && (t.alarm || !r.some((q) => guards.some((e) => notices(t, e, q, u)))))
   const score = (p: number) => {
