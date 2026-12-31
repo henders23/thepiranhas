@@ -4,6 +4,7 @@ import { glyph } from './icons.ts'
 import ostra from './ostra.json'
 import { lands, Painter } from './paint.ts'
 import { free, ready, type Campaign, type Op, type Region } from '../rules/campaign.ts'
+import { beats } from '../rules/story.ts'
 import { quota } from '../rules/tactics.ts'
 import { places } from '../rules/world.ts'
 import { el } from '../ui/dom.ts'
@@ -23,6 +24,8 @@ export const colorOf = (r: Region) => `rgb(${shadeOf(r.grip).map(Math.round).joi
 
 type Mark = { id: string; box: HTMLElement; name: HTMLElement; html: string; at: Vec; wide: number; tall: number; rank: number }
 const calm = matchMedia('(prefers-reduced-motion:reduce)')
+
+const titleOf = (o: Op) => beats.find((b) => b.id === o.story)?.name ?? quota[o.kind].title
 
 export class Globe {
   onPick?: (id: string) => void
@@ -48,6 +51,7 @@ export class Globe {
   private drift: [number, number] = [0, 0]
   private trip?: ReturnType<typeof flight> & { from: number }
   private hand?: { id: number; x: number; y: number; downX: number; downY: number; at?: Spot; moved: boolean; trail: [number, number, number][] }
+  private dragged = false
   private keys = new Set<string>()
   private home = 300
   private frame = 0
@@ -69,7 +73,7 @@ export class Globe {
     })
     this.labels.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button')
-      if (!b) return
+      if (!b || this.dragged) return
       const op = b.dataset.op && this.war?.ops.find((o) => o.id === Number(b.dataset.op))
       if (op) this.onJob?.(op)
       else this.pick(b.dataset.region!)
@@ -115,7 +119,7 @@ export class Globe {
       this.stateTo[i * 4 + 3] = ready(r) && !free(r) ? 1 : 0
       const m = this.marks[i], ops = c.ops.filter((o) => o.region === r.id && o.kind !== 'boarding'), hot = ops.some((o) => o.kind === 'defence' || o.kind === 'core')
       m.rank = hot ? 4 : ops.length ? 3 : r.cell ? 2 : 1
-      const html = `<span class="jobs-here">${ops.map((o) => `<button class="mark-job${o.kind === 'defence' || o.kind === 'core' ? ' hot' : ''}" data-op="${o.id}" data-region="${r.id}" title="${quota[o.kind].title}" aria-label="${quota[o.kind].title}, ${places[r.id].name}">${glyph(o.kind)}</button>`).join('')}</span>`
+      const html = `<span class="jobs-here">${ops.map((o) => `<button class="mark-job${o.kind === 'defence' || o.kind === 'core' ? ' hot' : o.story ? ' tale' : ''}" data-op="${o.id}" data-region="${r.id}" title="${titleOf(o)}" aria-label="${titleOf(o)}, ${places[r.id].name}">${glyph(o.kind)}</button>`).join('')}</span>`
         + `<button class="mark-name" data-region="${r.id}"><b>${places[r.id].name}</b>${r.cell ? `<span class="mark-cell" title="Your cell: strength ${Math.round(r.cell.strength)} of 10"><i style="width:${r.cell.strength * 10}%"></i></span>` : ''}<span class="mark-has">${r.has.map(glyph).join('')}</span></button>`
       if (html === m.html) return
       m.html = html
@@ -224,18 +228,23 @@ export class Globe {
   }
   private listen() {
     const { canvas, cam } = this, at = (e: MouseEvent): [number, number] => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button > 1) return
+    // Names and job markers sit on top of the ground, so a drag can start on one of those too.
+    this.box.addEventListener('pointerdown', (e) => {
+      if (e.button > 1 || (e.target as HTMLElement).closest('.planet-tools')) return
       const [x, y] = at(e)
       this.stop()
-      canvas.setPointerCapture(e.pointerId)
+      this.dragged = false
       this.hand = { id: e.pointerId, x, y, downX: x, downY: y, at: cam.spot(x, y), moved: false, trail: [[e.timeStamp, x, y]] }
     })
-    canvas.addEventListener('pointermove', (e) => {
+    this.box.addEventListener('pointermove', (e) => {
       const [x, y] = at(e), { hand } = this
-      if (!hand || hand.id !== e.pointerId) return this.hover(this.regionAt(x, y))
+      if (!hand || hand.id !== e.pointerId || !e.buttons) {
+        this.hand = undefined
+        return e.target === canvas ? this.hover(this.regionAt(x, y)) : undefined
+      }
       if (!hand.moved && Math.hypot(x - hand.downX, y - hand.downY) < 5) return
-      hand.moved = true
+      if (!hand.moved) canvas.setPointerCapture(e.pointerId)
+      hand.moved = this.dragged = true
       canvas.classList.add('dragging')
       // The ground you grabbed stays under the pointer. Off the edge there's nothing to hold, so just turn.
       if (!hand.at || !cam.hold(hand.at, x, y)) {
@@ -254,14 +263,14 @@ export class Globe {
       this.hand = undefined
       canvas.classList.remove('dragging')
       if (e.type === 'pointercancel') return
-      if (!hand.moved) { const id = this.regionAt(...at(e)); return id ? this.pick(id) : undefined }
+      if (!hand.moved) { const id = e.target === canvas && this.regionAt(...at(e)); return id ? this.pick(id) : undefined }
       const [t, x, y] = hand.trail[0], gone = e.timeStamp - t, still = e.timeStamp - hand.trail.at(-1)![0] > 60
       if (!still && gone > 8 && !calm.matches) this.drift = [clamp((hand.x - x) / gone, -3, 3), clamp((hand.y - y) / gone, -3, 3)]
       this.wake()
     }
-    canvas.addEventListener('pointerup', drop)
-    canvas.addEventListener('pointercancel', drop)
-    canvas.addEventListener('pointerleave', () => this.hover(''))
+    this.box.addEventListener('pointerup', drop)
+    this.box.addEventListener('pointercancel', drop)
+    this.box.addEventListener('pointerleave', () => this.hover(''))
     canvas.addEventListener('dblclick', (e) => this.zoom(1.8, ...at(e)))
     this.box.addEventListener('wheel', (e) => {
       e.preventDefault()
@@ -312,10 +321,10 @@ export class Globe {
     }
     const held = this.inUse() ? this.keys : (this.keys.clear(), this.keys), want = [0, 0]
     for (const k of held) {
-      if (k === 'ArrowLeft' || k === 'KeyA') want[0] += 0.75
-      if (k === 'ArrowRight' || k === 'KeyD') want[0] -= 0.75
-      if (k === 'ArrowUp' || k === 'KeyW') want[1] += 0.75
-      if (k === 'ArrowDown' || k === 'KeyS') want[1] -= 0.75
+      if (k === 'ArrowLeft' || k === 'KeyA') want[0] += 0.42
+      if (k === 'ArrowRight' || k === 'KeyD') want[0] -= 0.42
+      if (k === 'ArrowUp' || k === 'KeyW') want[1] += 0.42
+      if (k === 'ArrowDown' || k === 'KeyS') want[1] -= 0.42
     }
     const { drift } = this
     if (held.size) { const k = 1 - Math.exp(-dt / 90); drift[0] += (want[0] - drift[0]) * k; drift[1] += (want[1] - drift[1]) * k }

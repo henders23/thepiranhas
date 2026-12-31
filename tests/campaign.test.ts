@@ -11,8 +11,10 @@ const won = (c: C.Campaign, given: Partial<Outcome> = {}): Outcome => ({ verdict
 const op = (kind: Kind, region: string, given: Partial<C.Op> = {}): C.Op => ({ id: 900, kind, region, threat: 2, weeks: 1, supplies: 20, intel: 5, turned: false, ...given })
 
 test('the map joins up both ways, and matches the regions on the globe', () => {
-  const drawn = new Set(JSON.parse(readFileSync('public/geo/regions.json', 'utf8')).features.map((f: { properties: { region: string } }) => f.properties.region))
-  assert.deepEqual([...drawn].sort(), Object.keys(places).sort())
+  const { order, regions } = JSON.parse(readFileSync('src/map/ostra.json', 'utf8')) as { order: string[]; regions: Record<string, { land: string[] }> }
+  assert.deepEqual([...order].sort(), Object.keys(places).sort())
+  // Nothing on the map shares a border without being a neighbour.
+  for (const id of order) for (const n of regions[id].land) assert.ok(places[id].near.includes(n), `${id} touches ${n}`)
   for (const [id, p] of Object.entries(places)) for (const n of p.near) assert.ok(places[n]?.near.includes(id), `${id} and ${n}`)
   for (const g of governors) assert.equal(Object.values(places).filter((p) => p.governor === g.id).length, 1)
 })
@@ -31,14 +33,14 @@ test('blowing up a works sets the Lattice back and slows it down', () => {
   const c = C.begin(1)
   c.lattice = 40
   const rate = C.latticeRate(c)
-  C.settleJob(c, op('sabotage', 'gulf'), won(c))
+  C.settleJob(c, op('sabotage', 'shallows'), won(c))
   assert.equal(c.lattice, 35)
   assert.ok(C.latticeRate(c) < rate)
-  assert.ok(!C.region(c, 'gulf').has.includes('factory'))
+  assert.ok(!C.region(c, 'shallows').has.includes('factory'))
 })
 test('somebody taken can be got back out', () => {
   const c = C.begin(2), name = c.crew[0].name
-  C.settleJob(c, op('heist', 'gulf'), won(c, { fighters: [{ name, hp: 0, max: 8, fate: 'taken', kills: 0 }, { name: c.crew[1].name, hp: 8, max: 8, fate: 'home', kills: 0 }] }))
+  C.settleJob(c, op('heist', 'shallows'), won(c, { fighters: [{ name, hp: 0, max: 8, fate: 'taken', kills: 0 }, { name: c.crew[1].name, hp: 8, max: 8, fate: 'home', kills: 0 }] }))
   assert.ok(!c.crew.some((m) => m.name === name))
   C.endWeek(c)
   assert.ok(c.ops.some((o) => o.kind === 'prison' && o.captives?.includes(name)))
@@ -48,14 +50,14 @@ test('somebody taken can be got back out', () => {
 })
 test('a cell nobody helps is gone at the end of the week', () => {
   const c = C.begin(3)
-  c.ops.push(op('defence', 'andes'))
+  c.ops.push(op('defence', 'cairns'))
   C.endWeek(c)
-  assert.equal(C.region(c, 'andes').cell, undefined)
+  assert.equal(C.region(c, 'cairns').cell, undefined)
 })
 test('at full signature they come for the ship, and running costs you', () => {
   const c = C.begin(4)
   c.signature = 99
-  C.settleJob(c, op('heist', 'gulf'), won(c))
+  C.settleJob(c, op('heist', 'shallows'), won(c))
   assert.ok(c.raid)
   const hull = c.hull
   C.flee(c)
@@ -120,7 +122,7 @@ test('the story comes in order, and only once you’ve earned it', () => {
   assert.ok(!c.opening && c.story.queue[0].id === 'landed')
   const next = () => c.ops.find((o) => o.story)
   assert.equal(next(), undefined)
-  for (let i = 0; i < 3; i++) C.settleJob(c, op('heist', 'gulf'), won(c))
+  for (let i = 0; i < 3; i++) C.settleJob(c, op('heist', 'shallows'), won(c))
   assert.equal(next()?.story, 'post')
   // Make a mess of it, and it comes back later.
   C.settleJob(c, next()!, won(c, { done: false }))
@@ -129,13 +131,13 @@ test('the story comes in order, and only once you’ve earned it', () => {
   assert.equal(next()?.story, 'post')
   C.settleJob(c, next()!, won(c))
   assert.equal(next(), undefined)
-  for (const id of ['gulf', 'amazon']) c.regions.find((r) => r.id === id)!.cell = { strength: 3, secrecy: 9, loyalty: 5, stance: 'low', leader: '', weeks: 0 }
-  C.settleJob(c, op('sabotage', 'gulf'), won(c))
+  for (const id of ['shallows', 'greenwater']) c.regions.find((r) => r.id === id)!.cell = { strength: 3, secrecy: 9, loyalty: 5, stance: 'low', leader: '', weeks: 0 }
+  C.settleJob(c, op('sabotage', 'shallows'), won(c))
   assert.equal(next()?.story, 'works')
-  assert.equal(C.extraOf(c, op('sabotage', 'gulf')), 'orderbook')
+  assert.equal(C.extraOf(c, op('sabotage', 'shallows')), 'orderbook')
   C.settleJob(c, next()!, won(c, { extra: 2 }))
-  assert.ok(C.truth(c) && c.minds === 2 && C.extraOf(c, op('sabotage', 'gulf')) === 'minds')
-  C.settleJob(c, op('prison', 'andes'), won(c))
+  assert.ok(C.truth(c) && c.minds === 2 && C.extraOf(c, op('sabotage', 'shallows')) === 'minds')
+  C.settleJob(c, op('prison', 'cairns'), won(c))
   assert.ok(next()?.story === 'ward' && next()!.captives!.includes('Baek'))
   C.settleJob(c, next()!, won(c, { freed: ['Baek'] }))
   assert.ok(c.crew.some((m) => m.name === 'Baek'))
@@ -153,28 +155,28 @@ test('every scene can be told, whoever’s left to tell it', () => {
   }
 })
 test('scouting and cells open other ways in', () => {
-  const c = C.begin(13), o = op('sabotage', 'gulf'), open = () => C.waysIn(c, o).filter((w) => !w.no).map((w) => w.id)
+  const c = C.begin(13), o = op('sabotage', 'shallows'), open = () => C.waysIn(c, o).filter((w) => !w.no).map((w) => w.id)
   assert.deepEqual(open(), ['front'])
   o.way = 'cell'
   assert.equal(C.missionOf(c, o).way, undefined)
   assert.equal(C.scout(c, o), undefined)
-  C.region(c, 'gulf').cell = { strength: 3, secrecy: 5, loyalty: 5, stance: 'low', leader: '', weeks: 0 }
+  C.region(c, 'shallows').cell = { strength: 3, secrecy: 5, loyalty: 5, stance: 'low', leader: '', weeks: 0 }
   assert.deepEqual(open(), ['front', 'side', 'cell'])
   assert.equal(C.missionOf(c, o).way, 'cell')
   c.intel = 0
-  assert.ok(C.scout(c, op('heist', 'andes')))
+  assert.ok(C.scout(c, op('heist', 'cairns')))
 })
 test('sending children with messages comes back to you', () => {
   const c = C.begin(14)
   C.settleStrike(c)
-  c.dilemma = { id: 'boy', region: 'andes', who: '' }
+  c.dilemma = { id: 'boy', region: 'cairns', who: '' }
   C.choose(c, 1)
   for (let i = 0; i < 9 && (c.dilemma as { id: string } | undefined)?.id !== 'caught'; i++) {
     c.dilemma = undefined
-    C.region(c, 'andes').cell!.secrecy = 10
+    C.region(c, 'cairns').cell!.secrecy = 10
     c.ops = c.ops.filter((o) => o.kind !== 'defence')
     C.endWeek(c)
-    C.region(c, 'andes').cell ??= { strength: 5, secrecy: 9, loyalty: 9, stance: 'low', leader: '', weeks: 0 }
+    C.region(c, 'cairns').cell ??= { strength: 5, secrecy: 9, loyalty: 9, stance: 'low', leader: '', weeks: 0 }
   }
   assert.equal(c.dilemma?.id, 'caught')
 })
@@ -185,4 +187,11 @@ test('a war from before the story still loads', () => {
   const back = C.load(JSON.stringify(c))!
   assert.ok(back && !back.opening)
   for (let i = 0; i < 4 && !back.ending; i++) (back.dilemma = undefined), C.endWeek(back)
+})
+test('a war from before the planet was Ostra keeps its regions', () => {
+  const c = C.begin(16)
+  c.regions[0].grip = 7
+  const old = C.save(c).replace('"version":3', '"version":2').replaceAll('"longshelf"', '"pacifica"').replaceAll('"cairns"', '"andes"')
+  const back = C.load(old)!
+  assert.deepEqual(back.regions, c.regions)
 })

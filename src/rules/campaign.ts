@@ -71,7 +71,7 @@ const newMember = (c: { seed: number }, name: string): Member => ({ name, rank: 
 
 export function begin(seed = Date.now() | 0, easy = 0) {
   const c = {
-    version: 2, seed, week: 1, easy,
+    version: 3, seed, week: 1, easy,
     supplies: 110, intel: 30, hull: 10, signature: 10, lattice: 8,
     crew: [] as Member[], pool: [] as Member[], dead: [] as { name: string; week: number; how: string }[], taken: [] as { member: Member; region: string }[],
     regions: Object.entries(places).map(([id, p]): Region => ({ id, grip: p.grip, unrest: p.unrest, garrison: p.garrison, has: [...p.has], lost: [], governor: p.governor ?? '' })),
@@ -99,8 +99,8 @@ export function begin(seed = Date.now() | 0, easy = 0) {
     later: [] as { id: string; week: number; region: string }[],
   }
   for (const name of ['Doyle', 'Crake', 'Baptiste', 'Lune', 'Crossing']) c.crew.push(newMember(c, name))
-  const andes = region(c as never, 'andes')
-  andes.cell = { strength: 2, secrecy: 6, loyalty: 6, stance: 'recruit', leader: '', weeks: 0 }
+  const cairns = region(c as never, 'cairns')
+  cairns.cell = { strength: 2, secrecy: 6, loyalty: 6, stance: 'recruit', leader: '', weeks: 0 }
   restock(c)
   freshOps(c)
   return c
@@ -281,10 +281,10 @@ export function settleStrike(c: Campaign, o?: Outcome) {
     learn(c, m, 10 + f.kills * 4)
   }
   if (o) note(c, o.done ? 'She’s off the dock, with a hole in the hull' : 'The dockers got you to the ship. Not many of them got anywhere else', o.done ? 'good' : 'bad')
-  c.story.queue.push({ id: 'landed', region: 'andes' })
+  c.story.queue.push({ id: 'landed', region: 'cairns' })
   return c.notes.slice(from)
 }
-export const strike = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'strike', region: 'atlantica', threat: 1, weeks: 1, supplies: 0, intel: 0, turned: false })
+export const strike = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'strike', region: 'sovereign', threat: 1, weeks: 1, supplies: 0, intel: 0, turned: false })
 // What you stayed behind for.
 function keepExtra(c: Campaign, op: Op, r: Region, extra: Extra, n: number, won: boolean) {
   const near = places[op.region].near.map((v) => region(c, v))
@@ -597,7 +597,7 @@ function trouble(c: Campaign) {
   if (!could.length) return
   const [id] = pick(c, could)
   c.met.push(id)
-  c.dilemma = { id, region: at.length ? pick(c, at).id : 'andes', who: pick(c, who)?.name ?? '' }
+  c.dilemma = { id, region: at.length ? pick(c, at).id : 'cairns', who: pick(c, who)?.name ?? '' }
 }
 export function choose(c: Campaign, way: 0 | 1) {
   const d = c.dilemma
@@ -781,7 +781,7 @@ export function flee(c: Campaign) {
   note(c, 'We ran. It cost us', 'bad')
   check(c)
 }
-export const boarders = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'boarding', region: 'andes', threat: clamp(1 + Math.round(c.week / 7) - c.easy, 1, 5), weeks: 1, supplies: 0, intel: 0, turned: false })
+export const boarders = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'boarding', region: 'cairns', threat: clamp(1 + Math.round(c.week / 7) - c.easy, 1, 5), weeks: 1, supplies: 0, intel: 0, turned: false })
 // The word goes out.
 export function rise(c: Campaign) {
   if (!canRise(c)) return 'Not enough of them are ready'
@@ -792,15 +792,19 @@ export function rise(c: Campaign) {
     r.grip = clamp(r.grip - 25)
     r.unrest = clamp(r.unrest + 15)
   }
-  c.ops.push({ id: c.nextOp++, kind: 'core', region: 'yellow', threat: clamp(6 - Math.floor((fronts.length - risingNeeds) / 2) - 1, 2, 5), weeks: 1, supplies: 0, intel: 0, turned: false })
+  c.ops.push({ id: c.nextOp++, kind: 'core', region: 'meridian', threat: clamp(6 - Math.floor((fronts.length - risingNeeds) / 2) - 1, 2, 5), weeks: 1, supplies: 0, intel: 0, turned: false })
 }
 export const save = (c: Campaign) => JSON.stringify(c)
+// Wars saved before the planet was Ostra used other ids for its regions.
+const renamed: Record<string, string> = { pacifica: 'longshelf', atlantica: 'sovereign', gulf: 'shallows', andes: 'cairns', amazon: 'greenwater', west: 'assembly', north: 'rime', marches: 'tollmarch', volga: 'ironreach', siberia: 'whitequarter', steppe: 'windlands', levant: 'saltgate', sahara: 'glassdesert', guinea: 'amber', cape: 'southhollow', deccan: 'terraces', yellow: 'meridian', austral: 'scatter' }
 export function load(text: string | null): Campaign | undefined {
   try {
-    const c = JSON.parse(text ?? '') as Campaign
+    const found = /^\{"version":[12],/.test(text ?? '') ? text!.replace(/"([a-z]+)"/g, (all, id) => (Object.hasOwn(renamed, id) ? `"${renamed[id]}"` : all)) : text ?? ''
+    const c = JSON.parse(found) as Campaign
     // A war from before there was a story joins it after the dock.
-    if ((c.version as number) === 1) Object.assign(c, { version: 2, opening: false, story: { queue: [], done: [], offered: [], again: 0 }, tally: { jobs: 0, sabotage: 0, prison: 0 }, minds: 0, captured: [], tipped: 0, later: [] })
-    return c.version === 2 && Array.isArray(c.regions) && c.regions.length === Object.keys(places).length ? c : undefined
+    if ((c.version as number) === 1) Object.assign(c, { opening: false, story: { queue: [], done: [], offered: [], again: 0 }, tally: { jobs: 0, sabotage: 0, prison: 0 }, minds: 0, captured: [], tipped: 0, later: [] })
+    if ((c.version as number) < 3) c.version = 3
+    return c.version === 3 && Array.isArray(c.regions) && c.regions.length === Object.keys(places).length ? c : undefined
   } catch {
     return undefined
   }

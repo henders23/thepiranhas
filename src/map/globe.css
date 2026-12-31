@@ -1,4 +1,4 @@
-.globe{overflow:hidden;background:#080a0d}
+.globe{isolation:isolate;overflow:hidden;background:#080a0d}
 .globe>canvas{position:absolute;inset:0;width:100%;height:100%}
 .planet-canvas{opacity:0;transition:opacity .5s;cursor:grab;touch-action:none}
 .globe.ready .planet-canvas{opacity:1}
@@ -24,6 +24,7 @@
 .mark-job{display:grid!important;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--amber)!important;color:#1d1200;box-shadow:0 0 0 2px #0a0c0e,0 3px 10px rgba(0,0,0,.6);transition:transform .12s}
 .mark-job svg{width:22px;height:22px}
 .mark-job.hot{background:var(--red)!important;color:#1d0400}
+.mark-job.tale{box-shadow:0 0 0 2px #0a0c0e,0 0 0 5px #fbf6ea,0 3px 12px rgba(0,0,0,.7)}
 .mark-job:hover{transform:scale(1.12)}
 .planet-tools{position:absolute;left:1rem;bottom:1rem;display:flex;align-items:stretch;gap:.6rem}
 .planet-zoom{display:flex;border:1px solid var(--line);border-radius:4px;background:var(--ink);overflow:hidden}
@@ -38,7 +39,7 @@
 :is(.hud,.sheet) :is(button,h3,.stat,.where,.choices span,.techs span){font-family:var(--face)}
 :is(.hud,.sheet) :is(button,h3){font-weight:600;font-stretch:94%}
 :is(.hud,.sheet) b{font-weight:650}
-.hud .logo{font:400 1.3rem Anton,sans-serif}
+.hud .top .logo{font:400 1.3rem Anton,sans-serif}
 :is(.hud,.sheet) small{font-weight:400}
 :is(.hud,.sheet) h2{font:700 1.65rem/1.12 var(--face);letter-spacing:-.005em}
 .week b{font:700 1.4rem/1 var(--face)}

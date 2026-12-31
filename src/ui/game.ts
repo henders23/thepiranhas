@@ -20,7 +20,7 @@ const bar = (n: number, cls = '') => `<span class="meter ${cls}" role="img" aria
 export class Game {
   c?: C.Campaign
   private tab: Tab = 'planet'
-  private region = 'andes'
+  private region = 'cairns'
   private op?: C.Op
   private squad: string[] = []
   private sheet = el('dialog', 'sheet')
@@ -266,7 +266,7 @@ export class Game {
     this.op = undefined
     this.show(op.kind === 'boarding' ? 'ship' : 'planet')
     if (c.ending) return
-    this.region = op.kind === 'strike' ? 'andes' : this.region
+    this.region = op.kind === 'strike' ? 'cairns' : this.region
     const won = o.done && o.fighters.some((f) => f.fate === 'home')
     this.open(`<h2>${won ? 'It worked' : 'It didn’t work'}</h2><p class="where">${titleOf(op)}, ${op.kind === 'boarding' ? 'aboard the Redbelly' : places[op.region].name}</p>${this.notes(notes)}
       <div class="back">${o.fighters.map((f) => `<figure class="${f.fate}">${face(f.name)}<figcaption><b>${f.name}</b><small>${f.fate === 'home' ? `${f.hp}/${f.max} health` : f.fate === 'dead' ? 'Killed' : 'Taken'}${f.kills ? ` · ${f.kills} down` : ''}</small></figcaption></figure>`).join('')}</div>
@@ -310,7 +310,7 @@ export class Game {
   help() {
     this.open(`<h2>How it works</h2><div class="help"><section><h3>The war</h3><p>Every week you can do two jobs. Then the week ends, your cells do what you told them to, and the Concord does what it likes.</p><p><b>Signature</b> is how easy you are to find. Jobs raise it, and alarms raise it more. At 100 they board you.</p><p><b>The Lattice</b> is their surveillance network. Lose all your chances to blow up the works, and it covers the planet. That’s the end.</p><p><b>Cells</b> are how you win. Train them, keep them hidden, and when five regions are ready, give the word.</p></section>
       <section><h3>The fights</h3><p>Everybody gets two actions. Firing ends their turn, so move first.</p><p><b>Before you go,</b> scouting shows what’s odd about a job and finds another way in. A strong cell can open a better one. The extra goal is always worth something, and never worth everybody.</p><p>You start <b>hidden</b>. Red tiles are where a guard is looking. Knives are silent. Guns aren’t. Once the alarm’s up, more of them come every couple of turns, so do the job and leave.</p><p><b>Swarm.</b> Every different fighter who goes for the same target in a turn aims 10 better and does 1 more damage than the last.</p><p><b>Graze.</b> A near miss still does half.</p><p>Somebody who goes down is dying, not dead. A medic gets them up. Anybody else can stop the bleeding and carry them. Leave them, and they’re taken.</p></section>
-      <section><h3>Controls</h3><dl><dt>Click</dt><dd>Move, pick somebody, or aim. Click again to fire</dd><dt>1 to 7, F, L</dt><dd>Orders</dd><dt>Tab</dt><dd>Next fighter</dd><dt>Enter</dt><dd>Fire, or end the turn</dd><dt>Drag, WASD</dt><dd>Move the view</dd><dt>Q and E</dt><dd>Turn it</dd><dt>Wheel</dt><dd>Zoom</dd></dl></section></div>`, 'wide')
+      <section><h3>The planet</h3><dl><dt>Drag, WASD</dt><dd>Turn it</dd><dt>Wheel, + and −</dt><dd>Zoom</dd><dt>Click</dt><dd>Pick a region, or a job</dd><dt>H</dt><dd>See all of it</dd></dl><h3>In a fight</h3><dl><dt>Click</dt><dd>Move, pick somebody, or aim. Click again to fire</dd><dt>1 to 7, F, L</dt><dd>Orders</dd><dt>Tab</dt><dd>Next fighter</dd><dt>Enter</dt><dd>Fire, or end the turn</dd><dt>Drag, WASD</dt><dd>Move the view</dd><dt>Q and E</dt><dd>Turn it</dd><dt>Wheel</dt><dd>Zoom</dd></dl></section></div>`, 'wide')
   }
   private choosing(what: 'send' | 'leader') {
     const c = this.war, list = c.crew.filter((m) => !m.busy && (what === 'send' || m.rank >= 2))
@@ -327,7 +327,7 @@ export class Game {
     switch (what) {
       case 'continue': this.c = C.load(localStorage.getItem(slot)); return this.c ? this.show('planet') : this.title()
       case 'new': return this.newWar()
-      case 'begin': this.close(); this.c = C.begin((Math.random() * 2 ** 31) | 0, Number(id)); this.region = 'andes'; return this.show('planet')
+      case 'begin': this.close(); this.c = C.begin((Math.random() * 2 ** 31) | 0, Number(id)); this.region = 'cairns'; return this.show('planet')
       case 'help': return this.help()
       case 'close': {
         this.close()

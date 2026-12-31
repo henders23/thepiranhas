@@ -65,8 +65,7 @@ Some dilemmas come back weeks later because of what you chose.
 | --- | --- |
 | Rangers | Soldiers, animation, gunfire, blood, deck kit and lighting, portraits, music and sound. Line of sight, cover and enemy judgement in the rules |
 | Rangers, older version | The previous Kestrel, now the *Redbelly* |
-| The War Atlas | The globe, the relief, region and frontier drawing, and the script that builds regions |
-| New here | Stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research and all the screens |
+| New here | Stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research, the planet Ostra and its map, and all the screens |
 
 ## Balance so far
 
