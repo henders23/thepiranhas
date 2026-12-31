@@ -123,3 +123,11 @@ button.on{border-color:var(--teal);background:#12332f}
 .wait{position:absolute;inset:0;display:grid;place-items:center;background:var(--ink);font:400 2rem Anton,sans-serif}
 
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}.words b{animation:none}}
+
+.job.tale{border-color:var(--amber)}
+.roads{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.5rem;margin-top:.45rem}.roads button{display:grid;gap:.15rem;align-content:start}.roads span{font:400 .94rem/1.35 Barlow,sans-serif;color:var(--dim)}.roads .on{border-color:var(--teal);background:#17302e}
+.brief section{border-top:1px solid var(--line);padding-top:.8rem}.brief section p{margin-top:.25rem}.scout button{margin-top:.55rem}
+.scene{width:min(46rem,94vw)}.lines{display:grid;gap:.85rem;font-size:1.08rem}.said{display:flex;gap:.9rem;align-items:center}.said img{width:58px;height:70px;object-fit:cover;object-position:50% 20%;border-radius:3px;flex:none}.said b{display:block;color:var(--amber);font:700 1rem 'Barlow Condensed',sans-serif}
+.goal .extra{color:var(--amber)}.goal .extra.ok{color:var(--teal)}.hint{max-width:21rem;margin-top:.45rem;color:var(--bone)}.state small{color:var(--amber);margin:.15rem 0 0}
+.sheet:is(.brief,.scene) footer{position:sticky;bottom:-1.7rem;margin:0 -1.7rem -1.7rem;padding:.9rem 1.7rem;background:#14181c;border-top:1px solid var(--line);z-index:1}
+.goal .extra::before{border-color:var(--teal)}.goal .extra{color:var(--teal)}

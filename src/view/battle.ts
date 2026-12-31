@@ -17,7 +17,7 @@ import { Around } from './around.ts'
 import { Quality, type Choice } from './quality.ts'
 
 const larger = 2.3
-type Overlay = { reach?: Set<number>; watch?: Set<number>; danger?: Set<number>; path?: number[]; exits?: number[]; marks?: number[]; at?: number }
+type Overlay = { reach?: Set<number>; watch?: Set<number>; danger?: Set<number>; path?: number[]; exits?: number[]; marks?: number[]; bonus?: number[]; at?: number }
 type Actor = { group: T.Group; ring: T.Mesh; model?: NonNullable<ReturnType<typeof soldier>>; facing: number }
 const teal = 0x4fd6c2, red = 0xff4b2e, amber = 0xffb43b
 
@@ -204,8 +204,8 @@ export class BattleView {
     this.cursor.visible = (o.at ?? -1) >= 0
     if (this.cursor.visible) this.cursor.position.set(tileX(o.at!, t.field), heightAt(t.field, o.at!) + 0.055, tileZ(o.at!, t.field))
     this.pins.clear()
-    for (const p of o.marks ?? []) {
-      const pin = new T.Mesh(new T.OctahedronGeometry(0.16), new T.MeshBasicMaterial({ color: amber, toneMapped: false }))
+    for (const p of [...(o.marks ?? []), ...(o.bonus ?? [])]) {
+      const pin = new T.Mesh(new T.OctahedronGeometry(0.16), new T.MeshBasicMaterial({ color: o.bonus?.includes(p) ? teal : amber, toneMapped: false }))
       pin.position.set(tileX(p, t.field), heightAt(t.field, p) + 1.5, tileZ(p, t.field))
       this.pins.add(pin)
     }

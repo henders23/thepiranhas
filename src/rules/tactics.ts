@@ -1,4 +1,4 @@
-import { fieldCells, fieldHeight, fieldWidth, heightAt, readPlan, sizeField, type Battlefield, type Site } from './battlefield.ts'
+import { fieldCells, fieldHeight, fieldWidth, finds, heightAt, place, readPlan, sizeField, ways, type Battlefield, type Site, type Way } from './battlefield.ts'
 import { people, person, trades, type Trait } from './people.ts'
 import { enemy, machine, profiles, unit, type Role, type Unit } from './units.ts'
 import type { Struck } from '../engine/impact.ts'
@@ -7,7 +7,7 @@ export type { Unit } from './units.ts'
 // The rules of a mission. No drawing, no clock: orders go in, and `cues` say what happened so the view can
 // play it back. The cues, line-of-sight and enemy judgement follow Rangers. Stealth, swarm and graze are new.
 
-export type Kind = 'sabotage' | 'heist' | 'prison' | 'assassination' | 'convoy' | 'defence' | 'hijack' | 'boarding' | 'core'
+export type Kind = 'sabotage' | 'heist' | 'prison' | 'assassination' | 'convoy' | 'defence' | 'hijack' | 'boarding' | 'core' | 'strike'
 export type Cue =
   | { kind: 'blast'; actor: number; from: number; to: number; grenade: boolean; victims: number[]; down: number[] }
   | { kind: 'reload'; actor: number; from: number; to: number }
@@ -23,7 +23,31 @@ export type Cue =
 export type Mods = { aim: number; power: number; health: number; blast: number; charges: number; patch: number; swarm: number; graze: number; quiet: number; pierce: number; speed: number; hack: number }
 export const noMods: Mods = { aim: 0, power: 0, health: 0, blast: 0, charges: 0, patch: 0, swarm: 0, graze: 0, quiet: 0, pierce: 0, speed: 0, hack: 0 }
 export type Fighter = { name: string; rank: number; trait: Trait; hp?: number; aim?: number }
-export type Mission = { kind: Kind; site: Site; threat: number; seed: number; turned?: boolean; captives?: string[]; target?: string; adapted?: Adapted }
+export type Mission = { kind: Kind; site: Site; threat: number; seed: number; turned?: boolean; captives?: string[]; target?: string; adapted?: Adapted; way?: Way; twist?: Twist; extra?: Extra }
+// What's different about this one.
+export type Twist = 'night' | 'inspection' | 'civilians' | 'dogs' | 'storm' | 'knew' | 'friend'
+export const twists: Record<Twist, [string, string]> = {
+  night: ['Night shift', 'Guards see 3 tiles less. You can’t see past 8, and long shots are worse for everybody'],
+  inspection: ['Inspection', 'An officer is visiting, with an escort'],
+  civilians: ['Civilians about', 'An alarm here costs unrest. Explosives cost a lot more'],
+  dogs: ['Dog day', 'Twice the hounds, and fewer people'],
+  storm: ['Storm', 'No eyes in the air, and shots past 8 tiles are poor'],
+  knew: ['They knew', 'Guards see further, and their reserves are already on the way when the alarm goes'],
+  friend: ['Old friend', 'One of the guards knows one of yours. Get them close, and they can talk'],
+}
+// What you could stay for, if you thought it was worth it.
+export type Extra = 'orderbook' | 'minds' | 'ledger' | 'records' | 'sled' | 'alive' | 'air' | 'informer' | 'officer'
+export const extras: Record<Extra, { title: string; brief: string; gain: string; take?: string }> = {
+  orderbook: { title: 'The order book', brief: 'It’s in the works office. Somebody has to carry it out.', gain: '+10 intel', take: 'Take the book' },
+  minds: { title: 'Get them out', brief: 'There are three racks still running. One mind to a fighter, and they’re heavy.', gain: 'Lattice −1.5 each, and some will want to fight', take: 'Lift them out' },
+  ledger: { title: 'The ledger', brief: 'Next month’s movements, in the counting room. Carry it out.', gain: 'Every job scouted for free, this week and next', take: 'Take the ledger' },
+  records: { title: 'The medical records', brief: 'In the guardroom cabinet. Carry them out.', gain: '+12 intel', take: 'Take the records' },
+  sled: { title: 'Steal a sled', brief: 'Drive one off instead of wrecking it. Whoever’s driving goes with it, and everybody hears.', gain: '+45 supplies', take: 'Drive it off' },
+  alive: { title: 'Take them alive', brief: 'Catch them unaware, pinned or half dead, tie them up, and carry them out.', gain: 'A technology for nothing. They talk', take: 'Tie them up' },
+  air: { title: 'Say the rest', brief: 'Hold the console for two more turns after the message is out.', gain: '+8 unrest here and next door' },
+  informer: { title: 'Find who talked', brief: 'They’ll come in with the second wave to point people out, and they won’t stay long. Don’t let them leave.', gain: '+3 secrecy, +1 loyalty' },
+  officer: { title: 'Take their officer', brief: 'They come over with the second wave. Pin them or half kill them, then tie them up.', gain: '+15 intel, and signature drops 10 further', take: 'Tie them up' },
+}
 // What the Concord has learnt about how you fight.
 export type Adapted = { blast: number; quiet: number; range: number }
 
@@ -58,8 +82,9 @@ export const quota: Record<Kind, { title: string; brief: string }> = {
   hijack: { title: 'Hijack the signal', brief: 'Start the broadcast, then keep somebody by the console until it’s gone out.' },
   boarding: { title: 'Repel boarders', brief: 'They’re on the ship. Hold until the engines light.' },
   core: { title: 'The Lattice core', brief: 'Plant charges on all four pillars. This is the one that counts.' },
+  strike: { title: 'The strike', brief: 'Let go both mooring clamps, then get everybody up the ramp.' },
 }
-export const sites: Record<Kind, Site> = { sabotage: 'works', heist: 'vault', prison: 'prison', assassination: 'residence', convoy: 'road', defence: 'hideout', hijack: 'tower', boarding: 'ship', core: 'core' }
+export const sites: Record<Kind, Site> = { sabotage: 'works', heist: 'vault', prison: 'prison', assassination: 'residence', convoy: 'road', defence: 'hideout', hijack: 'tower', boarding: 'ship', core: 'core', strike: 'dock' }
 // Rounds a defence has to last, rounds a broadcast takes, and when the trucks leave.
 export const holdFor = 7, airtime = 3, trucksLeave = 10
 
@@ -75,10 +100,12 @@ const ladder: Role[][] = [
 const tier = (t: { threat: number }, up = 0) => ladder[Math.max(0, Math.min(ladder.length - 1, t.threat - 1 + up))]
 function recruitFoe(t: Tactical, pos: number, given: Partial<Unit> = {}, up = 0) {
   let role = pick(t, tier(t, up))
+  if (t.twist === 'dogs' && rand(t) < 0.4) role = 'Hunter'
+  if (t.twist === 'storm' && role === 'Sentinel') role = 'Marauder'
   // They bring the answer to whatever hurt them last time.
   const a = t.adapted
   if (rand(t) < 0.16 * a.range) role = 'Bulwark'
-  else if (rand(t) < 0.16 * a.quiet) role = 'Sentinel'
+  else if (rand(t) < 0.16 * a.quiet && t.twist !== 'storm') role = 'Sentinel'
   const e = enemy(role, pos, given)
   if (a.blast > 1 && !machine(e)) e.max = e.hp = e.hp + 1
   return e
@@ -87,6 +114,7 @@ function recruitFoe(t: Tactical, pos: number, given: Partial<Unit> = {}, up = 0)
 export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
   sizeField()
   const { field, walls, low, marks } = readPlan(m.site, m.turned)
+  const way = m.way && ways[m.site]?.[m.way]?.at.map((v) => place(v, m.turned)), here = m.extra === 'minds' ? 3 : m.extra && ['orderbook', 'ledger', 'records'].includes(m.extra) ? 1 : 0
   const t = {
     kind: m.kind, site: m.site, threat: m.threat, seed: m.seed, mods, adapted: m.adapted ?? { blast: 0, quiet: 0, range: 0 },
     field, walls,
@@ -99,9 +127,13 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
     cues: [] as Cue[],
     round: 1,
     selected: 0,
-    exits: marks.E,
+    exits: m.kind === 'strike' ? marks.A : m.way === 'cell' && way ? [...marks.E, ...way] : marks.E,
+    twist: m.twist, extra: m.extra,
+    // What there is to carry off, and who's got it.
+    finds: (finds[m.site] ?? []).slice(0, here).map((v) => ({ pos: place(v, m.turned), by: -1 })),
+    talked: '',
     entries: marks.R,
-    spots: marks.O.map((pos) => ({ pos, done: false })),
+    spots: marks.O.map((pos) => ({ pos, done: false, gone: false })),
     // The round it all went wrong. Zero while nobody knows you're there.
     alarm: 0,
     wave: 0,
@@ -116,7 +148,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
     over: undefined as Verdict | undefined,
   }
   // The ones nearest the way in go first.
-  const starts = [...marks.E].sort((a, b) => (m.site === 'hideout' || m.site === 'ship' ? 0 : distance(b, 0) - distance(a, 0)))
+  const starts = way ?? [...marks.E].sort((a, b) => (m.site === 'hideout' || m.site === 'ship' ? 0 : distance(b, 0) - distance(a, 0)))
   squad.forEach((f, i) => {
     const who = person(f.name), job = trades[who.trade], hp = job.hp + f.rank + mods.health + (f.trait === 'tough' ? 2 : 0)
     t.units.push(unit(starts[i % starts.length], {
@@ -128,7 +160,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
   if (m.site === 'road') {
     // Trucks are something to hide behind until they aren't.
     t.cover = t.cover.filter((p) => !marks.O.includes(p))
-    t.spots = marks.O.filter((_, i) => i % 2 === 0).map((pos) => ({ pos, done: false }))
+    t.spots = marks.O.filter((_, i) => i % 2 === 0).map((pos) => ({ pos, done: false, gone: false }))
     t.cover.push(...marks.O)
   } else if (m.kind !== 'assassination') t.cover.push(...marks.O)
   if (m.kind === 'prison') marks.V.forEach((pos, i) => {
@@ -136,17 +168,29 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
     t.units.push(unit(pos, { crew: known?.name ?? '', name: known?.name ?? 'Prisoner', role: 'Captive', held: true, from: known?.from ?? 'Human', trade: known?.trade ?? 'slicer', body: known?.from === 'Krell' ? 'veyri' : 'human', coat: 0xc8702a, hp: 4, max: 6, aim: 45, power: 1, knife: 2, range: 6 }))
   })
   if (m.kind === 'defence') marks.V.forEach((pos, i) => t.units.push(unit(pos, { name: 'Cell member ' + ['I', 'II', 'III'][i], role: 'Captive', trade: 'saboteur', coat: 0x8a6a3a, hp: 5, max: 5, aim: 55, power: 2, freed: true })))
-  if (m.kind === 'assassination') marks.V.forEach((pos) => t.units.push(enemy('Captain', pos, { name: m.target ?? 'The governor', coat: 0xe8dcc0, vip: true, max: 8 + m.threat, hp: 8 + m.threat, leader: false, speed: 5, face: [0, 1] })))
+  if (m.kind === 'assassination') marks.V.forEach((pos) => t.units.push(enemy('Captain', pos, { name: m.target ?? 'The governor', coat: 0xe8dcc0, vip: true, prize: m.extra === 'alive', max: 8 + m.threat, hp: 8 + m.threat, leader: false, speed: 5, face: [0, 1] })))
   if (m.kind !== 'defence' && m.kind !== 'boarding') {
     const few = Math.max(0, 3 - m.threat)
     const posts = marks.g.concat(marks.h).filter((_, i, all) => i >= 0 && (few === 0 || i % Math.ceil(all.length / few + 1) !== 1))
-    for (const pos of posts) t.units.push(recruitFoe(t, pos))
-    if (m.threat > 1 || m.kind === 'core') for (const pos of marks.L) t.units.push(enemy('Captain', pos))
+    // Whoever let you in has made sure nobody's standing on the hatch.
+    const clearOf = (pos: number) => !way?.some((p) => distance(p, pos) < 2.6)
+    for (const pos of posts) if (clearOf(pos)) t.units.push(recruitFoe(t, pos))
+    if (m.twist === 'inspection') {
+      const pos = freeNear(t, marks.L[0] ?? posts[0])
+      if (clearOf(pos)) t.units.push(enemy('Captain', pos, { name: 'Inspector' }))
+      if (m.threat > 1) t.units.push(recruitFoe(t, freeNear(t, marks.L[0] ?? posts[0])))
+    }
+    if (m.threat > 1 || m.kind === 'core') for (const pos of marks.L) if (clearOf(pos) && !occupant(t, pos)) t.units.push(enemy('Captain', pos))
     if (m.threat > 3) for (const pos of marks.T) t.units.push(enemy(m.threat > 4 ? 'Titan' : 'Gunner', pos))
     for (const e of t.units) if (e.hostile) {
       beat(t, e)
       // Nobody's looking at the landing when you land.
       for (let n = 0; n < 4 && t.units.some((u) => !u.hostile && !u.held && notices(t, e, u.pos, u)); n++) e.face = [-e.face[1] || 0, e.face[0] || 0]
+    }
+    if (way) t.units = t.units.filter((e) => !e.hostile || e.vip || !t.units.some((u) => !u.hostile && !u.held && notices(t, e, u.pos, u)))
+    if (m.twist === 'friend') {
+      const who = t.units.filter((e) => e.hostile && e.body === 'human' && !e.vip && !e.leader)
+      if (who.length) pick(t, who).friend = pick(t, squad).name
     }
   } else {
     t.alarm = 1
@@ -184,7 +228,7 @@ const occupant = (t: Tactical, p: number) => t.units.find((u) => u.pos === p && 
 export const fallen = (t: Tactical, p: number) => t.units.find((u) => u.pos === p && !u.hp && !u.hostile && present(u) && (u.bleeding > 0 || u.stable) && !u.carried)
 export const covered = (t: Tactical, p: number) => sides.some(([dx, dz]) => t.cover.includes(step(p, dx, dz)))
 export const spotted = (t: Tactical, p: number) => t.field.sight.has(p)
-export const reach = (u: Unit) => Math.max(1, u.speed - (u.carrying >= 0 ? 2 : 0))
+export const reach = (u: Unit) => Math.max(1, u.speed - (u.carrying >= 0 ? 2 : 0) - u.load)
 function freeNear(t: Tactical, p: number) {
   for (const [q] of paths(t, unit(p, { speed: 8, hp: 1 }))) if (!occupant(t, q)) return q
   return p
@@ -257,7 +301,7 @@ export function lineOf(t: Tactical, a: number, b: number): [number, number] | un
 export const visible = (t: Tactical, a: number, b: number) => a === b || !!lineOf(t, a, b)
 export function updateSight(t: Tactical) {
   const sight = new Set<number>(), eyes = [...new Set(ours(t).flatMap((u) => leans(t, u.pos)))]
-  for (const p of fieldCells) if (eyes.some((e) => e === p || clear(t, e, p))) sight.add(p)
+  for (const p of fieldCells) if (eyes.some((e) => e === p || ((t.twist !== 'night' || distance(e, p) <= 8) && clear(t, e, p)))) sight.add(p)
   t.field.sight = sight
 }
 
@@ -265,11 +309,11 @@ export function updateSight(t: Tactical) {
 const farsight = 7
 // How well a guard sees one tile. Behind something, or behind them, they have to be a lot closer.
 export function notices(t: Tactical, e: Unit, p: number, u?: Unit) {
-  if (e.alert || e.hp <= 0 || u?.unseen) return false
+  if (e.alert || e.hp <= 0 || u?.unseen || (e.friend && e.friend === u?.crew)) return false
   const dx = col(p) - col(e.pos), dz = row(p) - row(e.pos), d = Math.hypot(dx, dz)
   const less = (u?.trade === 'ghost' ? 2 : 0) + (u?.trait === 'quiet' ? 1 : 0) + ((u?.carrying ?? -1) >= 0 ? -1 : 0)
   const ahead = d ? (dx * e.face[0] + dz * e.face[1]) / d : 1
-  const far = ahead > 0.45 ? (e.role === 'Sentinel' ? farsight + 2 : farsight) - (shelter(t, e.pos, p) ? 3 : 0) : 1.5
+  const far = ahead > 0.45 ? (e.role === 'Sentinel' ? farsight + 2 : farsight) + (t.twist === 'night' ? -3 : t.twist === 'knew' ? 1 : 0) - (shelter(t, e.pos, p) ? 3 : 0) : 1.5
   return d <= Math.max(1.5, far - (ahead > 0.45 ? less : 0)) && clear(t, e.pos, p)
 }
 // Everywhere the guards you know about are watching, for whoever's asking.
@@ -283,7 +327,7 @@ export function watched(t: Tactical, u?: Unit) {
 export function raise(t: Tactical, why: string) {
   if (t.alarm) return
   t.alarm = t.round
-  t.wave = t.round + 3
+  t.wave = t.round + (t.twist === 'knew' ? 1 : 3)
   t.log.push(why)
   for (const e of t.units) if (e.hostile) e.alert = true
 }
@@ -319,6 +363,8 @@ export function factors(t: Tactical, a: Unit, b: Unit): Factor[] {
   add('Swarm', swarm * (10 + t.mods.swarm * 3))
   add('Close', d <= 3 ? Math.round((4 - d) * 6) : 0)
   add('Distance', d > 7 ? -Math.round((d - 7) * (a.trade === 'ghost' && !a.hostile ? 1 : 3)) : 0)
+  if (t.twist === 'night') add('Dark', d > 6 ? -10 : 0)
+  if (t.twist === 'storm') add('Rain', d > 8 ? -20 : 0)
   add(hide === 40 ? 'Behind a wall' : 'In cover', -Math.max(0, hide - (a.hostile ? 0 : t.mods.pierce)))
   add('Flanked', flanked(t, a.pos, b.pos) ? 12 : 0)
   add('Higher ground', heightAt(t.field, a.pos) > heightAt(t.field, b.pos) ? 10 : 0)
@@ -382,7 +428,7 @@ function shoot(t: Tactical, a: Unit, b: Unit, reaction = false) {
     behind = shield(t, a.pos, b.pos)
     if (behind !== undefined && t.cover.includes(behind) && !t.walls.includes(behind)) {
       t.worn[behind] = (t.worn[behind] ?? 0) + (a.power > 3 ? 2 : 1)
-      gone = t.worn[behind] > 2 && !t.spots.some((s) => s.pos === behind)
+      gone = t.worn[behind] > 2 && !fixed(t, behind)
       if (gone) wreck(t, behind)
     }
   }
@@ -395,6 +441,8 @@ function shoot(t: Tactical, a: Unit, b: Unit, reaction = false) {
 }
 // A round that hits somebody standing against a fuel tank sometimes finds the tank.
 const tank = (t: Tactical, p: number, dealt: number) => (dealt > 3 ? t.field.tanks.find((q) => beside(p, q) && rand(t) < 0.25) : undefined)
+// What you came for doesn't break.
+const fixed = (t: Tactical, p: number) => t.spots.some((s) => s.pos === p) || t.finds.some((f) => f.pos === p)
 function wreck(t: Tactical, p: number) {
   if (t.walls.includes(p) || !t.cover.includes(p)) return
   t.cover = t.cover.filter((q) => q !== p)
@@ -418,7 +466,7 @@ function detonate(t: Tactical, by: Unit, at: number, thrown: boolean) {
       victims.push(t.units.indexOf(u))
       if (!u.hp) down.push(t.units.indexOf(u))
     }
-    for (const q of blastTiles(p, radius)) if (!t.spots.some((s) => s.pos === q)) wreck(t, q)
+    for (const q of blastTiles(p, radius)) if (!fixed(t, q)) wreck(t, q)
     t.cues.push({ kind: 'blast', actor: t.units.indexOf(by), from: by.pos, to: p, grenade: own, victims, down })
     t.log.push(own ? `${by.name}’s satchel goes off · ${victims.length} caught` : 'A fuel tank goes up')
   }
@@ -455,17 +503,21 @@ function march(t: Tactical, u: Unit, route: number[]) {
 // ---- Orders ----
 export type Order =
   | { do: 'move'; to: number }
-  | { do: 'shoot' | 'knife' | 'suppress' | 'hack' | 'patch' | 'carry' | 'free'; at: number }
+  | { do: 'shoot' | 'knife' | 'suppress' | 'hack' | 'patch' | 'carry' | 'free' | 'seize' | 'talk'; at: number }
   | { do: 'blast'; to: number }
   | { do: 'watch' | 'hunker' | 'slip' | 'drop' | 'leave' }
-  | { do: 'use'; to: number }
+  | { do: 'use' | 'take'; to: number }
 export const throwRange = 7, hackRange = 8
 // Knives work on somebody who hasn't seen you, or who's right in front of you.
 export const canKnife = (t: Tactical, u: Unit, e: Unit) => e.hostile && e.hp > 0 && present(e) && beside(u.pos, e.pos) && visible(t, u.pos, e.pos)
 export const nearSpots = (t: Tactical, u: Unit) => t.spots.filter((s) => !s.done && beside(u.pos, s.pos))
+// Things to pick up, or a sled to drive off.
+export const nearFinds = (t: Tactical, u: Unit) => [...t.finds.filter((f) => f.by < 0).map((f) => f.pos), ...(t.extra === 'sled' && !t.finds.length && !t.cleared ? t.spots.filter((s) => !s.done).map((s) => s.pos) : [])].filter((p) => beside(u.pos, p))
+export const seizable = (t: Tactical, u: Unit) => living(t, true).filter((e) => e.prize && beside(u.pos, e.pos) && (e.hp * 2 <= e.max || e.suppressed || !e.alert))
+export const nearFriend = (t: Tactical, u: Unit) => living(t, true).filter((e) => !!e.friend && e.friend === u.crew && !e.alert && distance(u.pos, e.pos) <= 2.3 && visible(t, u.pos, e.pos))
 export const nearHeld = (t: Tactical, u: Unit) => t.units.filter((v) => v.held && beside(u.pos, v.pos))
 export const nearFallen = (t: Tactical, u: Unit) => t.units.filter((v) => v !== u && !v.hostile && !v.hp && present(v) && (v.bleeding || v.stable) && distance(u.pos, v.pos) <= 1.5)
-export const patchable = (t: Tactical, u: Unit) => t.units.filter((v) => !v.hostile && present(v) && !v.held && !machine(v) && distance(u.pos, v.pos) <= 1.5 && (v.hp > 0 ? v.hp < v.max : v.bleeding > 0 || v.stable))
+export const patchable = (t: Tactical, u: Unit) => t.units.filter((v) => !v.hostile && present(v) && !v.held && !v.prize && !machine(v) && distance(u.pos, v.pos) <= 1.5 && (v.hp > 0 ? v.hp < v.max : v.bleeding > 0 || v.stable))
 export const hackable = (t: Tactical, u: Unit) => living(t, true).filter((e) => e.body === 'drone' && distance(u.pos, e.pos) <= hackRange && visible(t, u.pos, e.pos))
 export const targets = (t: Tactical, u: Unit) => living(t, true).filter((e) => chance(t, u, e) > 0)
 
@@ -489,6 +541,9 @@ export function refuse(t: Tactical, u: Unit, o: Order): string | undefined {
     case 'carry': return u.carrying >= 0 ? 'Hands full' : machine(u) || !e || !nearFallen(t, u).includes(e) ? 'Nobody to carry' : undefined
     case 'drop': return u.carrying < 0 ? 'Not carrying anybody' : undefined
     case 'free': return e && nearHeld(t, u).includes(e) ? undefined : 'Too far'
+    case 'seize': return u.carrying >= 0 ? 'Hands full' : e && seizable(t, u).includes(e) ? undefined : 'They’d fight you off'
+    case 'talk': return e && nearFriend(t, u).includes(e) ? undefined : 'Too far to talk'
+    case 'take': return u.carrying >= 0 || u.load ? 'Hands full' : !nearFinds(t, u).includes(o.to) ? 'Too far' : t.extra === 'sled' && u.ap < 2 ? 'Takes both actions' : undefined
     case 'use': return u.carrying >= 0 ? 'Hands full' : t.kind === 'hijack' && t.airing ? 'Already going out' : nearSpots(t, u).some((s) => s.pos === o.to) ? undefined : 'Too far'
     case 'leave': return t.exits.includes(u.pos) && !noWayOut(t) ? undefined : 'Not at the way out'
   }
@@ -602,6 +657,33 @@ export function act(t: Tactical, u: Unit, o: Order) {
     case 'use':
       use(t, u, o.to)
       break
+    case 'seize':
+      u.ap--
+      Object.assign(e!, { hostile: false, hp: 0, stable: true, bleeding: 0, watch: 0, suppressed: false })
+      t.log.push(`${u.name} ties ${e!.name} up. ${noWayOut(t) ? 'Hold on to them' : 'They’ll need carrying'}`)
+      break
+    case 'talk':
+      u.ap--
+      e!.gone = true
+      t.talked = u.crew
+      t.log.push(`${u.name} has a quiet word. ${e!.name} puts the rifle down and goes home`)
+      break
+    case 'take':
+      u.ap--
+      if (t.extra === 'sled') {
+        const spot = t.spots.find((s) => s.pos === o.to)!
+        spot.done = spot.gone = true
+        t.cover = t.cover.filter((p) => p !== spot.pos && p !== spot.pos + 1)
+        t.finds.push({ pos: -1, by: t.units.indexOf(u) })
+        u.left = true
+        t.log.push(`${u.name} drives a sled off up the road`)
+        raise(t, 'Everybody heard that')
+      } else {
+        t.finds.find((f) => f.pos === o.to)!.by = t.units.indexOf(u)
+        u.load = 1
+        t.log.push(t.extra === 'minds' ? `${u.name} lifts a rack out. Something in it says thank you` : `${u.name} has got it. Now get it home`)
+      }
+      break
     case 'leave':
       u.left = true
       if (u.carrying >= 0) Object.assign(t.units[u.carrying], { left: true, carried: false })
@@ -619,6 +701,9 @@ function use(t: Tactical, u: Unit, at: number) {
   if (t.kind === 'hijack') {
     t.airing = 1
     raise(t, 'You’re on the air, and they know where from')
+  } else if (t.kind === 'strike') {
+    t.log.push(left ? 'One clamp’s off. One to go' : 'She’s loose. Up the ramp')
+    raise(t, 'The clamp screams all the way down. They all know now')
   } else if (t.kind === 'heist') t.log.push(left ? `${u.name} empties a strongbox. ${left} left` : 'That’s all of it')
   else t.log.push(left ? `${u.name} sets a charge. ${left} to go` : 'The last charge is set. Get out')
 }
@@ -626,7 +711,7 @@ function use(t: Tactical, u: Unit, at: number) {
 // Is the job itself done, whatever happens next?
 export function achieved(t: Tactical) {
   switch (t.kind) {
-    case 'sabotage': case 'core': case 'convoy': return t.spots.every((s) => s.done)
+    case 'sabotage': case 'core': case 'convoy': case 'strike': return t.spots.every((s) => s.done)
     case 'heist': return t.spots.filter((s) => s.done).length > 1
     case 'prison': return t.units.some((u) => u.role === 'Captive' && u.left)
     case 'assassination': return t.units.some((u) => u.vip && u.hp <= 0)
@@ -666,7 +751,8 @@ function stance(t: Tactical, e: Unit, routes: Map<number, number[]>, cost: Map<n
 function fight(t: Tactical, e: Unit) {
   const squad = living(t, false).filter((u) => !u.unseen)
   if (!squad.length) return
-  if (e.vip) return flee(t, e)
+  // They point somebody out, and then they want to go home.
+  if (e.vip || (e.mole && t.round > e.arrived + 2)) return flee(t, e)
   const cost = approach(t, squad.map((u) => u.pos))
   if (e.range === 1) {
     if (!e.suppressed) {
@@ -720,6 +806,10 @@ function reserves(t: Tactical) {
   if (!t.alarm || t.round < t.wave || living(t, true).length > 9 || t.cleared) return
   const many = Math.min(4, 1 + t.waves + (t.threat > 2 ? 1 : 0) + (noWayOut(t) ? 1 : 0))
   for (let i = 0; i < many; i++) t.units.push(recruitFoe(t, freeNear(t, pick(t, t.entries)), { alert: true, arrived: t.round }, Math.floor(t.waves / 2)))
+  // Somebody worth catching comes over with the second lot.
+  if (t.waves === 1 && t.extra === 'officer') t.units.push(enemy('Captain', freeNear(t, pick(t, t.entries)), { name: 'Boarding officer', prize: true, alert: true, arrived: t.round }))
+  if (t.waves === 1 && t.extra === 'informer') t.units.push(enemy('Operator', freeNear(t, pick(t, t.entries)), { name: 'The informer', mole: true, alert: true, arrived: t.round, coat: 0xc8a24a, hp: 5, max: 5 }))
+  if (t.waves === 2 && t.kind === 'strike') t.units.push(enemy('Titan', freeNear(t, pick(t, t.entries)), { alert: true, arrived: t.round }))
   t.waves++
   t.wave = t.round + (noWayOut(t) ? 1 : 2)
   t.log.push(`${many} more of them`)
@@ -745,10 +835,11 @@ export function endTurn(t: Tactical) {
     if (!u.bleeding) t.log.push(`${u.name} is dead`)
   }
   if (t.over) return
-  if (t.airing && t.airing <= airtime) {
+  const until = airtime + (t.extra === 'air' ? 2 : 0)
+  if (t.airing && t.airing <= until) {
     const by = ours(t).some((u) => u.crew && distance(u.pos, t.spots[0].pos) <= 3)
     if (by) t.airing++
-    t.log.push(!by ? 'Nobody’s at the console. It’s gone quiet' : t.airing > airtime ? 'It’s gone out. Everybody heard it' : `On the air · ${airtime + 1 - t.airing} more`)
+    t.log.push(!by ? 'Nobody’s at the console. It’s gone quiet' : t.airing > until ? 'That’s all of it. Everybody heard' : t.airing > airtime ? (t.airing === airtime + 1 ? 'The message is out. Go, or say the rest' : 'Still talking · 1 more') : `On the air · ${airtime + 1 - t.airing} more`)
   }
   if (t.kind === 'convoy' && !t.spots.every((s) => s.done) && t.round >= (t.alarm ? Math.min(trucksLeave, t.alarm + 6) : trucksLeave)) {
     if (!t.cleared) {
@@ -771,11 +862,22 @@ export function endTurn(t: Tactical) {
 export const convoyLeft = (t: Tactical) => Math.max(0, (t.alarm ? Math.min(trucksLeave, t.alarm + 6) : trucksLeave) - t.round + 1)
 
 // What the rest of the campaign needs to know.
-export type Outcome = { verdict: Verdict; done: boolean; fighters: { name: string; hp: number; max: number; fate: 'home' | 'dead' | 'taken'; kills: number }[]; freed: string[]; loose: number; loot: number; loud: number; tally: Tactical['tally'] }
+export type Outcome = { verdict: Verdict; done: boolean; fighters: { name: string; hp: number; max: number; fate: 'home' | 'dead' | 'taken'; kills: number }[]; extra: number; talked: string; shot: string; freed: string[]; loose: number; loot: number; loud: number; tally: Tactical['tally'] }
+// How much of the something extra you came away with.
+export function bonus(t: Tactical) {
+  const out = (u?: Unit) => !!u && (u.left || (noWayOut(t) && t.over === 'won'))
+  switch (t.extra) {
+    case undefined: return 0
+    case 'air': return Number(t.airing > airtime + 2)
+    case 'informer': return Number(t.units.some((u) => u.mole && !u.hp))
+    case 'alive': case 'officer': return Number(t.units.some((u) => u.prize && !u.hostile && out(u)))
+    default: return t.finds.filter((f) => out(t.units[f.by])).length
+  }
+}
 export function outcome(t: Tactical): Outcome {
   const done = achieved(t), held = noWayOut(t) && t.over === 'won'
   return {
-    verdict: t.over ?? 'away', done,
+    verdict: t.over ?? 'away', done, extra: bonus(t), talked: t.talked, shot: t.units.find((u) => u.friend && u.hostile && !u.hp)?.friend ?? '',
     fighters: t.units.filter((u) => u.crew && u.role === 'Fighter').map((u) => {
       const back = u.left || (held && (u.hp > 0 || u.bleeding > 0 || u.stable))
       return { name: u.crew, hp: u.hp, max: u.max, kills: u.kills, fate: back ? 'home' : u.hp > 0 || u.stable || u.bleeding > 0 ? 'taken' : 'dead' }
