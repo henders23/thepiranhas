@@ -43,23 +43,38 @@ export const rooms: Record<RoomId, { name: string; does: string; levels: [string
 export const roomCost = [45, 80, 130]
 const power = [4, 7, 10, 14]
 
-export type Tech = { id: string; name: string; does: string; cost: number; needs?: string; mods?: Partial<Mods> }
+// Everything you learn comes from somebody. In four of the five branches, the deeper end stays shut until you bring the
+// right thing home. More of them arrive with ship combat and the ending.
+export type Branch = 'dock' | 'concord' | 'synth' | 'krell' | 'people'
+export const branches: Record<Branch, { name: string; from: string; key?: string; got?: string }> = {
+  dock: { name: 'Dockyard', from: 'What a shipyard knows already' },
+  concord: { name: 'Concord', from: 'Taken off their soldiers', key: 'An officer’s case. Every convoy carries one', got: 'We’ve got one of their officers’ cases' },
+  synth: { name: 'Synth', from: 'Taught by the ones who got out', key: 'A mind, carried out of a Lattice works', got: 'The ones we carried out are teaching us' },
+  krell: { name: 'Krell', from: 'Out of the wrecks you hide in', key: 'Something from the dead flagship. You’ll only go that deep if they come for the ship', got: 'We’ve got the flagship’s flight recorder' },
+  people: { name: 'Movement', from: 'From everybody else', key: 'Three cells at 6 loyalty', got: 'Three cells trust us with their lives' },
+}
+export type Tech = { id: string; name: string; does: string; cost: number; branch: Branch; deep?: boolean; needs?: string; mods?: Partial<Mods> }
 export const techs: Tech[] = [
-  { id: 'silencers', name: 'Baffled barrels', does: 'The first shot of each job doesn’t raise the alarm', cost: 4, mods: { quiet: 1 } },
-  { id: 'plates', name: 'Scavenged plate', does: '+2 health for everybody', cost: 5, mods: { health: 2 } },
-  { id: 'pack', name: 'Pack signals', does: 'Swarm gives +3 more aim for each fighter', cost: 5, mods: { swarm: 1 } },
-  { id: 'optics', name: 'Stolen optics', does: '+5 aim', cost: 5, mods: { aim: 5 } },
-  { id: 'burst', name: 'Split rounds', does: 'Near misses graze from 8 further out', cost: 4, mods: { graze: 8 } },
-  { id: 'thermite', name: 'Thermite', does: 'Satchels do 2 more damage', cost: 4, mods: { blast: 2 } },
-  { id: 'stims', name: 'Combat stims', does: 'Medics heal 2 more', cost: 4, mods: { patch: 2 } },
-  { id: 'presses', name: 'Printing presses', does: 'Unrest grows by 1 a week wherever you have a cell', cost: 4 },
-  { id: 'cipher', name: 'Concord ciphers', does: '+4 intel a week', cost: 5 },
-  { id: 'skin', name: 'Debris skin', does: 'Signature fades 6 faster', cost: 6 },
-  { id: 'servos', name: 'Leg servos', does: '+1 tile a move', cost: 7, needs: 'plates', mods: { speed: 1 } },
-  { id: 'piercing', name: 'Core drills', does: 'Cover counts 10 less, and armour 1 less', cost: 8, needs: 'optics', mods: { pierce: 10 } },
-  { id: 'hollow', name: 'Heavy loads', does: '+1 damage on every gun', cost: 9, needs: 'burst', mods: { power: 1 } },
-  { id: 'spoof', name: 'Lattice spoofing', does: 'The Lattice grows by 1.5 less a week', cost: 9, needs: 'cipher' },
-  { id: 'silence', name: 'Dead silence', does: 'A second quiet shot on each job', cost: 8, needs: 'silencers', mods: { quiet: 1 } },
+  { id: 'silencers', branch: 'dock', name: 'Baffled barrels', does: 'The first shot of each job doesn’t raise the alarm', cost: 4, mods: { quiet: 1 } },
+  { id: 'burst', branch: 'dock', name: 'Split rounds', does: 'Near misses graze from 8 further out', cost: 4, mods: { graze: 8 } },
+  { id: 'thermite', branch: 'dock', name: 'Thermite', does: 'Satchels do 2 more damage', cost: 4, mods: { blast: 2 } },
+  { id: 'silence', branch: 'dock', name: 'Dead silence', does: 'A second quiet shot on each job', cost: 8, needs: 'silencers', mods: { quiet: 1 } },
+  { id: 'hollow', branch: 'dock', name: 'Heavy loads', does: '+1 damage on every gun', cost: 9, needs: 'burst', mods: { power: 1 } },
+  { id: 'plates', branch: 'concord', name: 'Scavenged plate', does: '+2 health for everybody', cost: 5, mods: { health: 2 } },
+  { id: 'optics', branch: 'concord', name: 'Stolen optics', does: '+5 aim', cost: 5, mods: { aim: 5 } },
+  { id: 'servos', branch: 'concord', deep: true, name: 'Leg servos', does: '+1 tile a move', cost: 7, needs: 'plates', mods: { speed: 1 } },
+  { id: 'piercing', branch: 'concord', deep: true, name: 'Core drills', does: 'Cover counts 10 less, and armour 1 less', cost: 8, needs: 'optics', mods: { pierce: 10 } },
+  { id: 'keys', branch: 'concord', deep: true, name: 'Walker keys', does: 'Slicers can take over walkers', cost: 7, needs: 'servos', mods: { keys: 1 } },
+  { id: 'pack', branch: 'synth', name: 'Pack signals', does: 'Swarm gives +3 more aim for each fighter', cost: 5, mods: { swarm: 1 } },
+  { id: 'cipher', branch: 'synth', name: 'Concord ciphers', does: '+4 intel a week', cost: 5 },
+  { id: 'spoof', branch: 'synth', deep: true, name: 'Lattice spoofing', does: 'The Lattice grows by 1.5 less a week', cost: 9, needs: 'cipher' },
+  { id: 'skin', branch: 'krell', name: 'Debris skin', does: 'Signature fades 6 faster', cost: 6 },
+  { id: 'stims', branch: 'krell', name: 'Combat stims', does: 'Medics heal 2 more', cost: 4, mods: { patch: 2 } },
+  { id: 'shell', branch: 'krell', deep: true, name: 'Shell plating', does: 'The ship can take 3 more hull damage', cost: 7 },
+  { id: 'cold', branch: 'krell', deep: true, name: 'Cold drive', does: 'Running costs 1 hull and a tenth of the supplies, and they lose the trail', cost: 8, needs: 'skin' },
+  { id: 'presses', branch: 'people', name: 'Printing presses', does: 'Unrest grows by 1 a week wherever you have a cell', cost: 4 },
+  { id: 'drops', branch: 'people', deep: true, name: 'Dead drops', does: 'Cells lose secrecy half as fast', cost: 5 },
+  { id: 'radio', branch: 'people', deep: true, name: 'Radio Piranha', does: 'What you say on a hijacked signal carries one region further', cost: 8, needs: 'presses' },
 ]
 export const ranks = ['Fry', 'Biter', 'Hunter', 'Redbelly', 'Old Teeth']
 export const steps = [30, 80, 150, 240]
@@ -96,6 +111,8 @@ export function begin(seed = Date.now() | 0, easy = 0) {
     minds: 0, captured: [] as string[],
     // Everything's scouted for free up to this week.
     tipped: 0,
+    // Which branches have been opened up by something you did.
+    opened: ['dock'] as Branch[],
     later: [] as { id: string; week: number; region: string }[],
   }
   for (const name of ['Doyle', 'Crake', 'Baptiste', 'Lune', 'Crossing']) c.crew.push(newMember(c, name))
@@ -124,7 +141,18 @@ export const canRise = (c: Campaign) => c.regions.filter(ready).length >= rising
 export const latticeRate = (c: Campaign) => Math.max(0.5, 1.6 + factories(c) * 0.33 + (alive(c, 'vane') ? 0.8 : 0) - (c.known.includes('spoof') ? 1.5 : 0) - cells(c).filter((r) => r.cell!.stance === 'sabotage').reduce((n, r) => n + r.cell!.strength * 0.08, 0) - c.easy * 0.5)
 export const fading = (c: Campaign) => 8 + [0, 5, 10, 16][level(c, 'stealth')] + (c.known.includes('skin') ? 6 : 0) - (alive(c, 'stroud') ? 3 : 0)
 export const labRate = (c: Campaign) => [0, 2, 3, 5][level(c, 'lab')]
-export const studiable = (c: Campaign) => techs.filter((t) => !c.known.includes(t.id) && (!t.needs || c.known.includes(t.needs)))
+export const studiable = (c: Campaign) => techs.filter((t) => !c.known.includes(t.id) && (!t.needs || c.known.includes(t.needs)) && (!t.deep || c.opened.includes(t.branch)))
+export const maxHull = (c: Campaign) => (c.known.includes('shell') ? 13 : 10)
+export const running = (c: Campaign) => (c.known.includes('cold') ? { hull: 1, keep: 0.9, signature: 20 } : { hull: 3, keep: 0.7, signature: 35 })
+function openUp(c: Campaign, id: Branch) {
+  if (c.opened.includes(id)) return
+  c.opened.push(id)
+  note(c, `${branches[id].got}. There’s more to learn in the lab`, 'good')
+}
+function learnt(c: Campaign, id: string) {
+  c.known.push(id)
+  if (id === 'shell') c.hull += 3
+}
 export function modsOf(c: Campaign): Mods {
   const m = { ...noMods }
   for (const t of techs) if (c.known.includes(t.id)) for (const [k, v] of Object.entries(t.mods ?? {})) m[k as keyof Mods] += v
@@ -209,7 +237,7 @@ export function lead(c: Campaign, id: string, name: string) {
   r.cell.strength = Math.min(10, r.cell.strength + 2)
 }
 export function patchHull(c: Campaign) {
-  if (c.hull > 9) return 'Nothing to mend'
+  if (c.hull >= maxHull(c)) return 'Nothing to mend'
   if (c.supplies < 20) return 'Not enough supplies'
   c.supplies -= 20
   c.hull++
@@ -299,6 +327,7 @@ function keepExtra(c: Campaign, op: Op, r: Region, extra: Extra, n: number, won:
     case 'minds': {
       const before = c.minds
       c.minds += n
+      openUp(c, 'synth')
       c.lattice = clamp(c.lattice - n * 1.5)
       note(c, `${n === 1 ? 'One mind came' : n + ' minds came'} out with us. The Lattice can’t see so well without them`, 'good')
       for (let i = Math.floor(before / 2); i < Math.floor(c.minds / 2); i++) {
@@ -312,7 +341,7 @@ function keepExtra(c: Campaign, op: Op, r: Region, extra: Extra, n: number, won:
       if (op.governor) c.captured.push(op.governor)
       const t = studiable(c).find((v) => v.id === c.studying) ?? studiable(c)[0]
       if (t) {
-        c.known.push(t.id)
+        learnt(c, t.id)
         if (c.studying === t.id) (c.studying = ''), (c.progress = 0)
       } else c.intel += 40
       note(c, `${governors.find((g) => g.id === op.governor)?.name ?? 'The governor'} is in the hold, and talking${t ? `. ${t.name} is ours` : ''}`, 'good')
@@ -424,6 +453,7 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
       break
     case 'convoy':
       if (!won) break
+      openUp(c, 'concord')
       c.lattice = clamp(c.lattice - 3)
       r.garrison = Math.max(1, r.garrison - 1)
       r.grip = clamp(r.grip - 8)
@@ -436,6 +466,10 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
         const say = op.message === 'truth' && !truth(c) ? 'anger' : op.message ?? 'anger', near = places[op.region].near.map((n) => region(c, n))
         r.unrest = clamp(r.unrest + { anger: 20, call: 8, truth: 14 }[say])
         for (const n of near) n.unrest = clamp(n.unrest + { anger: 6, call: 0, truth: 10 }[say])
+        if (c.known.includes('radio')) {
+          const past = new Set(near.flatMap((n) => places[n.id].near))
+          for (const n of c.regions) if (past.has(n.id) && n !== r && !near.includes(n)) n.unrest = clamp(n.unrest + { anger: 6, call: 0, truth: 10 }[say])
+        }
         if (say === 'truth') c.lattice = clamp(c.lattice - 2)
         if (say === 'call') {
           for (const v of [r, ...near]) if (v.cell) v.cell.strength = Math.min(10, v.cell.strength + 1)
@@ -455,6 +489,7 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
       c.signature = won ? 25 : 45
       c.hull = Math.max(0, c.hull - (won ? 1 : 5))
       note(c, won ? 'The ship is ours again' : 'We got them off in the end. The ship’s in a bad way', won ? 'good' : 'bad')
+      if (c.hull > 0) graveyard(c)
       break
     case 'core':
       if (won) c.ending = 'free'
@@ -667,7 +702,7 @@ export function endWeek(c: Campaign) {
     c.progress += labRate(c)
     const t = techs.find((v) => v.id === c.studying)!
     if (c.progress >= t.cost) {
-      c.known.push(t.id)
+      learnt(c, t.id)
       c.progress -= t.cost
       c.studying = ''
       note(c, `${t.name}: ${t.does.charAt(0).toLowerCase() + t.does.slice(1)}`, 'good')
@@ -695,6 +730,7 @@ function cellWeek(c: Campaign, r: Region) {
     note(c, `${sent.name} trained the cell in ${here}`, 'good', r.id)
   }
   if (c.known.includes('presses')) r.unrest = clamp(r.unrest + 1)
+  const slip = c.known.includes('drops') ? 0.5 : 1
   let hunted = r.garrison * 0.02 + (r.governor === 'harrow' ? 0.12 : 0) - cell.secrecy * 0.018 - led * 0.05
   let income = 0
   // A cell that doesn't trust you does as it likes.
@@ -708,12 +744,12 @@ function cellWeek(c: Campaign, r: Region) {
     income = 2
     cell.strength = Math.min(10, cell.strength + (r.unrest > 45 ? 1 : 0.5) + led * 0.5)
     r.unrest = clamp(r.unrest + 3)
-    cell.secrecy = Math.max(0, cell.secrecy - 0.5)
+    cell.secrecy = Math.max(0, cell.secrecy - 0.5 * slip)
     hunted += 0.05
   } else if (stance === 'sabotage') {
     r.grip = clamp(r.grip - 1 - cell.strength * 0.5)
     r.unrest = clamp(r.unrest + 2)
-    cell.secrecy = Math.max(0, cell.secrecy - 1)
+    cell.secrecy = Math.max(0, cell.secrecy - slip)
     hunted += 0.12
     if (rand(c) < cell.strength * 0.03 && r.garrison > 1) {
       r.garrison--
@@ -723,7 +759,7 @@ function cellWeek(c: Campaign, r: Region) {
     r.grip = clamp(r.grip - 3 - cell.strength * 1.3)
     r.unrest = clamp(r.unrest + 5)
     cell.strength = Math.max(1, cell.strength - r.garrison * 0.35)
-    cell.secrecy = Math.max(0, cell.secrecy - 2)
+    cell.secrecy = Math.max(0, cell.secrecy - 2 * slip)
     hunted += 0.16
     if (free(r)) note(c, `${here} is free`, 'good', r.id)
   }
@@ -767,18 +803,27 @@ function empire(c: Campaign) {
 }
 function check(c: Campaign) {
   if (c.ending) return
+  if (cells(c).filter((r) => r.cell!.loyalty >= 6).length >= 3) openUp(c, 'people')
   if (c.signature >= 100 && !c.raid) c.raid = true
   if (c.hull <= 0) c.ending = 'ship'
   else if (c.lattice >= 100) c.ending = 'lattice'
   else if (c.crew.length < 1 && !cells(c).some((r) => r.cell!.strength >= 2) && !c.pool.some((p) => trades[person(p.name).trade].cost <= c.supplies)) c.ending = 'spent'
 }
+// With nowhere else to hide, you go in among the big wrecks.
+function graveyard(c: Campaign) {
+  if (c.opened.includes('krell')) return
+  openUp(c, 'krell')
+  c.story.queue.push({ id: 'graveyard', region: 'cairns' })
+}
 // They've found the ship. Run, or fight for it.
 export function flee(c: Campaign) {
+  const cost = running(c)
   c.raid = false
-  c.signature = 35
-  c.hull = Math.max(0, c.hull - 3)
-  c.supplies = Math.floor(c.supplies * 0.7)
+  c.signature = cost.signature
+  c.hull = Math.max(0, c.hull - cost.hull)
+  c.supplies = Math.floor(c.supplies * cost.keep)
   note(c, 'We ran. It cost us', 'bad')
+  if (c.hull > 0) graveyard(c)
   check(c)
 }
 export const boarders = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'boarding', region: 'cairns', threat: clamp(1 + Math.round(c.week / 7) - c.easy, 1, 5), weeks: 1, supplies: 0, intel: 0, turned: false })
@@ -804,6 +849,7 @@ export function load(text: string | null): Campaign | undefined {
     // A war from before there was a story joins it after the dock.
     if ((c.version as number) === 1) Object.assign(c, { opening: false, story: { queue: [], done: [], offered: [], again: 0 }, tally: { jobs: 0, sabotage: 0, prison: 0 }, minds: 0, captured: [], tipped: 0, later: [] })
     if ((c.version as number) < 3) c.version = 3
+    c.opened ??= ['dock', ...(c.minds ? ['synth' as const] : []), ...(c.known.includes('servos') || c.known.includes('piercing') ? ['concord' as const] : [])]
     return c.version === 3 && Array.isArray(c.regions) && c.regions.length === Object.keys(places).length ? c : undefined
   } catch {
     return undefined

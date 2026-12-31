@@ -167,7 +167,7 @@ export class MissionScreen {
       if (u.trade === 'saboteur') list.push({ id: 'blast', name: 'Satchel', tip: 'Goes through armour and cover. Everybody hears it' + left, key: '3', no: u.ap < 1 ? 'No actions left' : u.uses < 1 ? 'No satchels left' : undefined, on: this.mode === 'blast', run: () => this.enter('blast', []) })
       if (u.trade === 'ghost') plain({ do: 'slip' }, 'Vanish', 'Nobody can see them until next turn' + left, '3')
       if (u.trade === 'gunner') aimed('suppress', 'Pin down', 'They can’t move, and they aim worse', '3', 'Nobody in sight')
-      if (u.trade === 'slicer') aimed('hack', 'Slice', 'Take over a hound or an eye' + left, '3', 'No machine in reach')
+      if (u.trade === 'slicer') aimed('hack', 'Slice', (t.mods.keys ? 'Take over any machine' : 'Take over a hound or an eye') + left, '3', 'No machine in reach')
       if (u.trade === 'medic') aimed('patch', 'Patch up', 'Heals, and gets the dying on their feet' + left, '3', 'Nobody hurt next to you')
       else if (nearFallen(t, u).some((v) => v.bleeding > 0)) aimed('patch', 'Stop the bleeding', 'They’ll live, but they’ll need carrying', '4', 'Nobody in reach', true)
     }

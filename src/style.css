@@ -126,3 +126,4 @@ button.on{border-color:var(--teal);background:#12332f}
 .goal .extra{color:var(--amber)}.goal .extra.ok{color:var(--teal)}.hint{max-width:21rem;margin-top:.45rem;color:var(--bone)}.state small{color:var(--amber);margin:.15rem 0 0}
 .sheet:is(.brief,.scene) footer{position:sticky;bottom:-1.7rem;margin:0 -1.7rem -1.7rem;padding:.9rem 1.7rem;background:#14181c;border-top:1px solid var(--line);z-index:1}
 .goal .extra::before{border-color:var(--teal)}.goal .extra{color:var(--teal)}
+.lab{width:min(46rem,94vw)}.branch{border-top:1px solid var(--line);padding-top:.8rem;display:grid;gap:.55rem}.branch .techs{grid-template-columns:repeat(3,1fr)}.gate{color:var(--amber);border-left:3px solid var(--amber);padding-left:.7rem}.gate.open{color:var(--teal);border-color:var(--teal)}

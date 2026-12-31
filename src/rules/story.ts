@@ -91,6 +91,18 @@ export const scenes: Record<string, Scene> = {
       ]
     },
   },
+  graveyard: {
+    title: 'The graveyard', where: 'The deep end of the ring',
+    lines: (c) => {
+      const k = aboard(c, ['Skael', 'Tarsk'], (p) => p.from === 'Krell')
+      return [
+        told('There’s one place in the ring that patrols won’t follow you. It’s where they left the big one. She’s in three pieces, and each piece is longer than a street.'),
+        told('She was the Krell flagship. Fourteen years ago she came here with four hundred ships behind her, and asked for help. Somebody has scratched names on the inside of the hull, from the floor to as high as a person can reach. The last ones aren’t finished.'),
+        ...say(k, 'I know this ship. My mother’s name will be on that wall. I’m not going to look.'),
+        told('Her flight recorder still has a light on. It plays the last call anybody made to her. A calm voice says that help is on its way, and to open all the doors. The voice says its name is Stroud.'),
+      ]
+    },
+  },
   'ward-offer': {
     title: 'The ward', where: 'A new job',
     lines: (c, r) => [
