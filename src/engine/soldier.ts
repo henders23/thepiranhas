@@ -9,6 +9,7 @@ import type { pose } from './playback.ts'
 import { bone, collapse, legPose, reloadCycle, smooth, weapons } from './soldierMotion.ts'
 import type { Unit } from '../rules/tactics.ts'
 import { beam, crawler, hammer, kitFor, screen, turret } from './outfits.ts'
+import { robot, robotFor } from './robots.ts'
 
 // Skinned characters driven by the same poses as the block figures in
 // miniatures.ts. The block figures stand in until a model has loaded, and in
@@ -49,7 +50,9 @@ const ours = new T.Color(0x7fd6ff), theirs = new T.Color(0xff4326)
 export const onModels = (fn: () => void) => listeners.add(fn)
 
 const byHand = (weapon: string) => weapon === 'blade' || weapon === 'hammer'
+const mechanical = (u: Unit) => (u.body === 'drone' || u.body === 'walker' ? robotFor[u.role] : undefined)
 function files(u: Unit) {
+  if (mechanical(u)) return []
   const kit = kitOf(u)
   const list = kit.body ? [kit.body] : []
   if (kit.weapon && !byHand(kit.weapon)) list.push(kit.weapon)
@@ -208,7 +211,7 @@ float turned=max(dot(normalize(vNormal),vec3(-.38,.55,.74)),0.);
 totalEmissiveRadiance+=diffuseColor.rgb*(gleam*1.7+fill*(1.15+3.2*turned*step(.2,outline))*(1.-.7*smoothstep(.12,.7,dot(diffuseColor.rgb,vec3(.33)))));
 float rimmed=pow(1.-clamp(dot(normalize(vViewPosition),normalize(vNormal)),0.,1.),2.2);
 totalEmissiveRadiance+=black*(vec3(.16,.75,.95)*vein*.45+vec3(.08,.3,.46)*rimmed*.7);
-totalEmissiveRadiance+=side*outline*pow(1.-clamp(dot(normalize(vViewPosition),normalize(vNormal)),0.,1.),mix(3.6,2.8,step(.3,outline)));`)
+totalEmissiveRadiance+=side*outline*.42*pow(1.-clamp(dot(normalize(vViewPosition),normalize(vNormal)),0.,1.),4.2);`)
   }
   mat.customProgramCacheKey = () => 'soldier'
   return mat
@@ -764,6 +767,8 @@ export function casualty(light: boolean) {
 }
 
 export function soldier(u: Unit, light: boolean) {
+  const kind = mechanical(u)
+  if (kind) return robot(kind, () => !u.hostile, { fill, outline })
   const folder = light ? 'light/' : ''
   if (!files(u).every((f) => models.has(folder + f))) return
   const kit = kitOf(u)

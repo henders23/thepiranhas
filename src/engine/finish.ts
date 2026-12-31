@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { siteUniforms } from './deckLight.ts'
 
 // The last things done to a picture of the deck: lamps bleed a little, the corners fall away, and the
 // colours are pushed towards the comic's, warm in the light and cold in the dark. Three small
@@ -59,12 +60,54 @@ gl_FragColor=vec4(c,1.); }`, { from: { value: null }, px: { value: new T.Vector2
   }
 }
 
+// The air between the camera and the floor, at half the size. The dust in it is lit by the same picture of the lamps that
+// lights the floor, so a doorway throws a shaft, and by whatever's just gone off. In the alpha: how much light corners lose.
+const airUniforms = () => ({
+  depth: { value: null as T.Texture | null }, px: { value: new T.Vector2() }, back: { value: new T.Matrix4() }, eye: { value: new T.Vector3() }, look: { value: new T.Vector3() }, lens: { value: new T.Vector2() },
+  siteGlow: siteUniforms.siteGlow, siteSight: siteUniforms.siteSight, deckSize: siteUniforms.deckSize, flashAt: { value: new T.Vector3() }, flashColor: { value: new T.Color(0) }, haze: { value: 1 },
+})
+const air = `uniform sampler2D depth, siteGlow, siteSight; uniform vec2 px, deckSize, lens; uniform mat4 back; uniform vec3 eye, look, flashAt, flashColor; uniform float haze; varying vec2 vUv;
+vec3 spot(vec2 uv){ vec4 p=back*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return p.xyz/p.w; }
+void main(){
+  vec3 here=spot(vUv);
+  // Which way it's facing, from whichever neighbour's on the same surface.
+  vec3 r=spot(vUv+vec2(px.x,0.))-here, l=here-spot(vUv-vec2(px.x,0.)), u=spot(vUv+vec2(0.,px.y))-here, d=here-spot(vUv-vec2(0.,px.y));
+  vec3 n=normalize(cross(dot(r,r)<dot(l,l)?r:l,dot(u,u)<dot(d,d)?u:d));
+  vec3 to=here-eye; float far=dot(to,look), noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float reach=.5, shut=0.;
+  for(int i=0;i<9;i++){
+    float a=(float(i)+noise)*2.39996, k=(float(i)+.5)/9.;
+    vec2 uv=vUv+vec2(cos(a),sin(a))*k*reach*lens/far;
+    vec3 v=spot(uv)-here; float dd=dot(v,v);
+    shut+=max(0.,dot(v,n)-.02-.004*far*.1)/(dd+.02)*max(0.,1.-dd/(reach*reach));
+  }
+  float open=clamp(1.-shut*.052*2.2,0.,1.);
+  vec3 lit=vec3(0.), ray=normalize(to);
+  float end=length(to), top=1.7, start=ray.y<-.01?max(0.,(top-eye.y)/ray.y):end;
+  float long=max(0.,min(end,start+9.)-start);
+  if(long>0.) for(int i=0;i<6;i++){
+    vec3 p=eye+ray*(start+long*(float(i)+noise)/6.);
+    vec3 g=texture2D(siteGlow,(p.xz+deckSize*.5+4.)/(deckSize+8.)).rgb;
+    float seen=texture2D(siteSight,(p.xz+deckSize*.5+1.)/(deckSize+2.)).r;
+    vec3 off=p-flashAt;
+    lit+=(g*g*3.*seen+vec3(.012,.016,.022))*smoothstep(top,.2,p.y)+flashColor/(.35+dot(off,off)*1.6);
+  }
+  gl_FragColor=vec4(lit*long/6.*.085*haze,open);
+}`
+
 export class Finish {
   private view: T.WebGLRenderTarget
   private print: T.ShaderMaterial
+  private thin = target()
+  private air = pass(air, airUniforms())
+  private clear = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+  // Whether the air's drawn at all, and whatever's burning in it.
+  airy = true
+  readonly flash = { at: this.air.uniforms.flashAt.value as T.Vector3, color: this.air.uniforms.flashColor.value as T.Color }
   constructor(private renderer: T.WebGLRenderer, private bloom: Bloom, samples: number) {
-    this.view = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples })
-    this.print = pass(`uniform sampler2D view, near, far; uniform float exposure; varying vec2 vUv;
+    this.clear.needsUpdate = true
+    this.view = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples, depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType) })
+    this.print = pass(`uniform sampler2D view, near, far, thin; uniform vec2 px; uniform float exposure; varying vec2 vUv;
 vec3 developed(vec3 c){
   const mat3 A=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777);
   const mat3 B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
@@ -73,6 +116,12 @@ vec3 developed(vec3 c){
 }
 void main(){
   vec4 c=texture2D(view,vUv);
+  // Four soft looks at the half-size picture take the speckle out of it.
+  vec4 a0=texture2D(thin,vUv+px*vec2(-1.5,-.5)), a1=texture2D(thin,vUv+px*vec2(.5,-1.5)), a2=texture2D(thin,vUv+px*vec2(1.5,.5)), a3=texture2D(thin,vUv+px*vec2(-.5,1.5));
+  vec4 veil=(a0+a1+a2+a3)*.25;
+  // What shines isn't darkened by the corner it's in.
+  c.rgb*=mix(veil.a,1.,smoothstep(.7,1.6,max(c.r,max(c.g,c.b))));
+  c.rgb+=veil.rgb;
   vec3 bleed=texture2D(near,vUv).rgb*.34+texture2D(far,vUv).rgb*.5;
   vec2 q=vUv-.5;
   float edge=1.-dot(q,q)*.62;
@@ -86,16 +135,19 @@ void main(){
   k=mix(k*12.92,1.055*pow(max(k,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,k));
   // A little grain, or the dark comes out in stripes.
   k+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;
-  float a=max(c.a,min(1.,max(bleed.r,max(bleed.g,bleed.b))));
-  gl_FragColor=vec4(k*a,a);
-}`, { view: { value: this.view.texture }, near: bloom.near, far: bloom.far, exposure: { value: 1 } })
+  float solid=max(c.a,min(1.,max(bleed.r,max(bleed.g,bleed.b))));
+  gl_FragColor=vec4(k*solid,solid);
+}`, { view: { value: this.view.texture }, thin: { value: null }, px: { value: new T.Vector2() }, near: bloom.near, far: bloom.far, exposure: { value: 1 } })
   }
   edges(samples: number) {
     if (this.view.samples === samples) return
     this.view.dispose()
     this.view.samples = samples
   }
-  render(scene: T.Scene, lens: T.Camera) {
+  dispose() {
+    for (const t of [this.view, this.thin]) t.dispose()
+  }
+  render(scene: T.Scene, lens: T.PerspectiveCamera) {
     const { renderer: r, view } = this, { width, height } = r.domElement
     if (view.width !== width || view.height !== height) view.setSize(width, height)
     const tone = r.toneMapping
@@ -103,6 +155,19 @@ void main(){
     r.setRenderTarget(view)
     r.render(scene, lens)
     this.bloom.make(view.texture, width, height, 0.95)
+    if (this.airy) {
+      const w = Math.max(1, width >> 1), h = Math.max(1, height >> 1), a = this.air.uniforms, p = lens.projectionMatrix.elements
+      if (this.thin.width !== w || this.thin.height !== h) this.thin.setSize(w, h)
+      a.depth.value = view.depthTexture
+      a.px.value.set(1 / width, 1 / height)
+      a.back.value.multiplyMatrices(lens.matrixWorld, lens.projectionMatrixInverse)
+      a.eye.value.setFromMatrixPosition(lens.matrixWorld)
+      lens.getWorldDirection(a.look.value)
+      a.lens.value.set(p[0] / 2, p[5] / 2)
+      this.bloom.show(this.air, this.thin)
+      this.print.uniforms.px.value.set(1 / w, 1 / h)
+    }
+    this.print.uniforms.thin.value = this.airy ? this.thin.texture : this.clear
     this.print.uniforms.exposure.value = r.toneMappingExposure
     this.bloom.show(this.print, null)
     r.toneMapping = tone

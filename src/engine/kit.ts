@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { dirt } from './surfaces.ts'
 import { siteUniforms, siteVertex, siteFragment, siteLight, siteFinish } from './deckLight.ts'
 
 // The set the squad fights on: pieces modelled and painted in Blender by scripts/assets/kit.py, on two
@@ -23,19 +24,26 @@ function painted(mat: T.MeshStandardMaterial) {
   mat.envMapIntensity = 0.8
   if (mat.normalMap) mat.normalScale.setScalar(0.8)
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, siteUniforms, { lampColor, power })
+    Object.assign(shader.uniforms, siteUniforms, { lampColor, power, dirt: { value: dirt() } })
     shader.vertexShader = siteVertex(shader.vertexShader)
       .replace('#include <common>', '#include <common>\nattribute vec4 role, clad, trim;\nvarying vec3 vTint;\nvarying vec2 vGlow;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vTint=role.r<.25?vec3(1.):role.r<.75?clad.rgb:trim.rgb;
 vGlow=vec2(role.g*trim.a,step(.75,role.r)*role.g);`)
     shader.fragmentShader = siteFinish(siteLight(siteFragment(shader.fragmentShader)))
-      .replace('#include <common>', '#include <common>\nuniform vec3 lampColor;\nuniform float power;\nvarying vec3 vTint;\nvarying vec2 vGlow;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 lampColor;\nuniform float power;\nuniform sampler2D dirt;\nvarying vec3 vTint;\nvarying vec2 vGlow;')
       .replace('#include <map_fragment>', `#include <map_fragment>
 vec4 finish=texture2D(metalnessMap,vMetalnessMapUv);
-diffuseColor.rgb*=.66*mix(mix(vec3(1.),vTint,finish.r),lampColor,step(.5,vGlow.y));`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(finish.g,.2,1.);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=finish.b*.75;')
+diffuseColor.rgb*=.66*mix(mix(vec3(1.),vTint,finish.r),lampColor,step(.5,vGlow.y));
+// Every place is used by somebody: oil and wet on the floor, runs down the walls, and no two plates quite the same.
+vec2 lie=vSite.xz+vSite.y*vec2(.37,.61);
+float broad=texture2D(dirt,lie*.047).r, fine=texture2D(dirt,lie*.31).g, runs=texture2D(dirt,vec2((vSite.x+vSite.z)*.21,vSite.y*.05)).b;
+float flat=smoothstep(.7,.95,vOut.y), low=1.-smoothstep(.02,.1,vSite.y);
+float wet=smoothstep(.54,.63,broad+.1*(fine-.5))*flat*low*(1.-siteWild*.5);
+float filth=mix(smoothstep(.5,.85,runs)*.5*(1.-flat),smoothstep(.42,.6,broad)*.4,flat)+(fine-.5)*.25;
+diffuseColor.rgb*=(1.-.45*wet)*(1.-clamp(filth,0.,.6));`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(mix(finish.g+filth*.25,.1,wet*.9),.1,1.);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=finish.b*.75*(1.-.6*wet);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vGlow.x*power;')
   }
   mat.customProgramCacheKey = () => 'kit'
