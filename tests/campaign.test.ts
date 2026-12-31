@@ -1,0 +1,115 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import * as C from '../src/rules/campaign.ts'
+import { faceOf, people } from '../src/rules/people.ts'
+import { governors, places } from '../src/rules/world.ts'
+import type { Kind, Outcome } from '../src/rules/tactics.ts'
+
+const won = (c: C.Campaign, given: Partial<Outcome> = {}): Outcome => ({ verdict: 'won', done: true, fighters: c.crew.slice(0, 4).map((m) => ({ name: m.name, hp: 6, max: 8, fate: 'home' as const, kills: 1 })), freed: [], loose: 0, loot: 2, loud: 0, tally: { kills: 4, blasts: 1, knives: 1, shots: 6, swarm: 0 }, ...given })
+const op = (kind: Kind, region: string, given: Partial<C.Op> = {}): C.Op => ({ id: 900, kind, region, threat: 2, weeks: 1, supplies: 20, intel: 5, turned: false, ...given })
+
+test('the map joins up both ways, and matches the regions on the globe', () => {
+  const drawn = new Set(JSON.parse(readFileSync('public/geo/regions.json', 'utf8')).features.map((f: { properties: { region: string } }) => f.properties.region))
+  assert.deepEqual([...drawn].sort(), Object.keys(places).sort())
+  for (const [id, p] of Object.entries(places)) for (const n of p.near) assert.ok(places[n]?.near.includes(id), `${id} and ${n}`)
+  for (const g of governors) assert.equal(Object.values(places).filter((p) => p.governor === g.id).length, 1)
+})
+test('everybody has a face', () => {
+  for (const p of people) assert.ok(existsSync('public/' + faceOf(p.name)), p.name)
+  for (const g of governors) assert.ok(existsSync(`public/faces/face-${g.face}.webp`), g.name)
+})
+test('there’s always something a new crew can take on', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const c = C.begin(seed)
+    assert.ok(c.ops.length >= 2 && c.ops.some((o) => o.threat <= 2), 'seed ' + seed)
+    assert.equal(new Set(c.ops.map((o) => o.region)).size, c.ops.length)
+  }
+})
+test('blowing up a works sets the Lattice back and slows it down', () => {
+  const c = C.begin(1)
+  c.lattice = 40
+  const rate = C.latticeRate(c)
+  C.settleJob(c, op('sabotage', 'gulf'), won(c))
+  assert.equal(c.lattice, 35)
+  assert.ok(C.latticeRate(c) < rate)
+  assert.ok(!C.region(c, 'gulf').has.includes('factory'))
+})
+test('somebody taken can be got back out', () => {
+  const c = C.begin(2), name = c.crew[0].name
+  C.settleJob(c, op('heist', 'gulf'), won(c, { fighters: [{ name, hp: 0, max: 8, fate: 'taken', kills: 0 }, { name: c.crew[1].name, hp: 8, max: 8, fate: 'home', kills: 0 }] }))
+  assert.ok(!c.crew.some((m) => m.name === name))
+  C.endWeek(c)
+  assert.ok(c.ops.some((o) => o.kind === 'prison' && o.captives?.includes(name)))
+  C.settleJob(c, c.ops.find((o) => o.kind === 'prison')!, won(c, { freed: [name] }))
+  assert.ok(c.crew.some((m) => m.name === name))
+  assert.equal(c.taken.length, 0)
+})
+test('a cell nobody helps is gone at the end of the week', () => {
+  const c = C.begin(3)
+  c.ops.push(op('defence', 'andes'))
+  C.endWeek(c)
+  assert.equal(C.region(c, 'andes').cell, undefined)
+})
+test('at full signature they come for the ship, and running costs you', () => {
+  const c = C.begin(4)
+  c.signature = 99
+  C.settleJob(c, op('heist', 'gulf'), won(c))
+  assert.ok(c.raid)
+  const hull = c.hull
+  C.flee(c)
+  assert.ok(!c.raid && c.hull === hull - 3 && c.signature < 50)
+})
+test('rooms need power, and turning one off gives it back', () => {
+  const c = C.begin(5)
+  c.supplies = 9999
+  while (!C.upgrade(c, 'lab'));
+  while (!C.upgrade(c, 'medbay'));
+  assert.ok(C.powerUsed(c) <= C.powerOf(c))
+  assert.equal(C.upgrade(c, 'stealth'), 'Not enough power')
+  C.toggle(c, 'lab')
+  assert.equal(C.upgrade(c, 'stealth'), undefined)
+  assert.equal(C.toggle(c, 'lab'), 'Not enough power')
+})
+test('the word can only go out once five regions are ready, and winning ends the war', () => {
+  const c = C.begin(6)
+  assert.ok(C.rise(c))
+  for (const r of c.regions.slice(0, C.risingNeeds)) (r.cell = { strength: 6, secrecy: 5, loyalty: 5, stance: 'low', leader: '', weeks: 3 }), (r.unrest = 70)
+  assert.equal(C.rise(c), undefined)
+  const core = c.ops.find((o) => o.kind === 'core')!
+  C.settleJob(c, core, won(c))
+  assert.equal(c.ending, 'free')
+})
+test('the war is lost when the Lattice is finished or the ship is', () => {
+  const a = C.begin(7), b = C.begin(8)
+  a.lattice = 99.5
+  C.endWeek(a)
+  assert.equal(a.ending, 'lattice')
+  b.hull = 2
+  b.raid = true
+  C.flee(b)
+  assert.equal(b.ending, 'ship')
+})
+test('a save comes back as it was, and nonsense doesn’t load', () => {
+  const c = C.begin(9)
+  C.endWeek(c)
+  assert.deepEqual(C.load(C.save(c)), JSON.parse(JSON.stringify(c)))
+  for (const bad of [null, '', '{}', '{"version":1}', 'no']) assert.equal(C.load(bad), undefined)
+})
+test('numbers stay in range through a long, quiet war', () => {
+  for (let seed = 0; seed < 25; seed++) {
+    const c = C.begin(seed, 1)
+    while (!c.ending && c.week < 60) {
+      if (c.dilemma) C.choose(c, seed % 2 ? 1 : 0)
+      if (c.raid) C.flee(c)
+      for (const r of c.regions) if (!r.cell && !C.found(c, r.id)) C.order(c, r.id, 'recruit')
+      C.endWeek(c)
+      assert.ok(c.supplies >= 0 && c.intel >= 0)
+      for (const r of c.regions) {
+        assert.ok(r.grip >= 0 && r.grip <= 100 && r.unrest >= 0 && r.unrest <= 100 && r.garrison >= 1 && r.garrison <= 5)
+        if (r.cell) assert.ok(r.cell.strength >= 1 && r.cell.strength <= 10 && r.cell.secrecy >= 0 && r.cell.loyalty >= 0)
+      }
+    }
+    assert.ok(c.ending, 'doing nothing loses')
+  }
+})

@@ -1,0 +1,363 @@
+import { music, play, setSound, sound, wake } from '../audio.ts'
+import { glyph, Globe, colorOf } from '../map/globe.ts'
+import * as C from '../rules/campaign.ts'
+import { faceOf, person, trades, traits } from '../rules/people.ts'
+import { deploy, quota, type Outcome } from '../rules/tactics.ts'
+import { facilities, governors, places } from '../rules/world.ts'
+import { ShipView } from '../view/ship.ts'
+import { el } from './dom.ts'
+import { MissionScreen } from './mission.ts'
+
+const slot = 'piranhas.war'
+type Tab = 'planet' | 'ship' | 'crew' | 'lab'
+const face = (name: string) => `<img class="face" src="${faceOf(name)}" alt="" loading="lazy">`
+const threatName = ['', 'Light', 'Some', 'Heavy', 'Severe', 'Everything they have']
+const pips = (n: number, of: number, cls = '') => `<span class="pips ${cls}" role="img" aria-label="${n} of ${of}">${Array.from({ length: of }, (_, i) => `<i class="${i < Math.round(n) ? 'on' : ''}"></i>`).join('')}</span>`
+const bar = (n: number, cls = '') => `<span class="meter ${cls}" role="img" aria-label="${Math.round(n)} of 100"><i style="width:${n}%"></i></span>`
+
+export class Game {
+  c?: C.Campaign
+  private tab: Tab = 'planet'
+  private region = 'andes'
+  private op?: C.Op
+  private squad: string[] = []
+  private sheet = el('dialog', 'sheet')
+  private stage = el('div', 'stage')
+  private hud = el('div', 'hud')
+  private shipBox = el('canvas', 'ship-canvas')
+  private globeBox = el('div', 'globe')
+  private tags = el('div', 'tags')
+  private ship?: ShipView
+  private globe?: Globe
+  private mission?: MissionScreen
+  constructor(private root: HTMLElement) {
+    this.stage.append(this.shipBox, this.globeBox, this.tags)
+    root.append(this.stage, this.hud, this.sheet)
+    addEventListener('pointerdown', () => wake(), { capture: true })
+    addEventListener('keydown', () => wake(), { capture: true })
+    root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-go]') as HTMLButtonElement | null
+      if (b && !this.root.querySelector('.mission')?.contains(b)) this.go(b.dataset.go!, b.dataset.id ?? '', b)
+    })
+    this.sheet.addEventListener('cancel', (e) => {
+      if (this.sheet.dataset.stay) e.preventDefault()
+      else this.op = undefined
+    })
+    addEventListener('resize', () => this.globe?.resize())
+  }
+  private get war() {
+    return this.c!
+  }
+  private keep() {
+    if (this.c) localStorage.setItem(slot, C.save(this.c))
+  }
+  private back(which: 'ship' | 'globe') {
+    this.root.dataset.back = which
+    if (which === 'ship') {
+      this.ship ??= new ShipView(this.shipBox)
+      this.ship.onFrame = () => this.place()
+      this.ship.run()
+    } else {
+      this.ship?.pause()
+      if (!this.globe) {
+        this.globe = new Globe(this.globeBox)
+        this.globe.onPick = (id) => this.look(id)
+        this.globe.onJob = (op) => this.brief(op)
+      }
+      this.globe.resize()
+    }
+  }
+
+  // ---- Title ----
+  title() {
+    this.c = undefined
+    this.root.dataset.screen = 'title'
+    this.back('ship')
+    this.ship!.look('title')
+    this.tags.innerHTML = ''
+    music('title')
+    const old = C.load(localStorage.getItem(slot))
+    this.hud.innerHTML = `<main class="title"><h1>The<br>Piranhas</h1><p>The Concord runs the planet. You have five people, a stolen ship and a hole in the hull.</p>
+      <nav>${old && !old.ending ? `<button class="main" data-go="continue">Continue <small>Week ${old.week}</small></button>` : ''}<button class="${old && !old.ending ? '' : 'main'}" data-go="new">New war</button><button data-go="help">How it works</button></nav></main>`
+  }
+  private newWar() {
+    this.open(`<h2>New war</h2><p>You can lose this. When you do, start again and be louder somewhere else.</p>
+      <div class="choices"><button data-go="begin" data-id="1"><b>Rag-tag</b><span>Smaller garrisons, and the Lattice grows more slowly. Start here.</span></button><button data-go="begin" data-id="0"><b>Hunted</b><span>The Concord at full strength.</span></button></div>
+      ${C.load(localStorage.getItem(slot)) ? '<p class="less">This replaces the war you’ve got going.</p>' : ''}`)
+  }
+
+  // ---- The command deck ----
+  private show(tab: Tab = this.tab) {
+    const c = this.war
+    this.tab = tab
+    this.root.dataset.screen = 'command'
+    this.root.dataset.tab = tab
+    music(tab === 'planet' ? 'map' : 'bridge')
+    this.back(tab === 'planet' ? 'globe' : 'ship')
+    if (tab === 'planet') this.globe!.show(c), this.globe!.choose(this.region, false)
+    else this.ship!.look('ship')
+    this.hud.innerHTML = this.top() + (tab === 'planet' ? this.planet() : tab === 'ship' ? this.rooms() : tab === 'crew' ? this.crew() : this.lab()) + this.foot()
+    this.tags.innerHTML = tab === 'ship' ? (Object.keys(C.rooms) as C.RoomId[]).map((id) => `<button class="tag${c.rooms[id].level && c.rooms[id].on ? '' : ' dim'}" data-room="${id}" data-go="room" data-id="${id}">${C.rooms[id].name}</button>`).join('') : ''
+    this.keep()
+    if (c.ending) return this.end()
+    if (c.raid) return this.raid()
+    if (c.dilemma) this.dilemma()
+  }
+  private place() {
+    for (const tag of this.tags.children as HTMLCollectionOf<HTMLElement>) {
+      const at = this.ship!.tag(tag.dataset.room as C.RoomId)
+      tag.style.transform = `translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px) translate(-50%,-50%)`
+    }
+  }
+  private top() {
+    const c = this.war, left = Math.ceil((100 - c.lattice) / C.latticeRate(c))
+    return `<header class="top"><button class="logo" data-go="menu" aria-label="Menu">Piranhas</button><div class="week">Week <b>${c.week}</b></div>
+      <div class="stat" title="Food, fuel and favours. ${C.upkeep} a week for each of the crew"><span>Supplies</span><b>${c.supplies}</b></div><div class="stat" title="What you know. Contacting a new cell costs ${C.contactCost}"><span>Intel</span><b>${c.intel}</b></div>
+      <div class="stat" title="At nothing, that’s the end"><span>Hull</span><b class="${c.hull < 4 ? 'bad' : ''}">${c.hull}<small>/10</small></b></div>
+      <div class="stat wide" title="How visible the ship is. At 100 they find you. Fades ${C.fading(c)} a week"><span>Signature <em>${Math.round(c.signature)}</em></span>${bar(c.signature, c.signature > 70 ? 'hot' : 'warm')}</div>
+      <div class="stat wide" title="Their surveillance network. When it covers the planet, there’s nowhere left to hide. ${C.factories(c)} works are building it"><span>Lattice <em>${Math.round(c.lattice)}</em></span>${bar(c.lattice, 'cold')}<small>${left} weeks at this rate</small></div></header>`
+  }
+  private foot() {
+    const c = this.war, tabs: [Tab, string][] = [['planet', 'Planet'], ['ship', 'Ship'], ['crew', 'Crew'], ['lab', 'Lab']]
+    return `<nav class="tabs">${tabs.map(([id, name]) => `<button data-go="tab" data-id="${id}" ${id === this.tab ? 'aria-current="page"' : ''}>${name}${id === 'lab' && !c.studying && C.studiable(c).length ? '<i></i>' : ''}</button>`).join('')}</nav>
+      <div class="week-end"><button class="main" data-go="week">End week</button><span>${C.jobsAWeek - c.jobs ? `${C.jobsAWeek - c.jobs} job${C.jobsAWeek - c.jobs > 1 ? 's' : ''} left this week` : 'No jobs left this week'}</span></div>`
+  }
+  private job(o: C.Op) {
+    return `<button class="job ${o.kind === 'defence' || o.kind === 'core' ? 'hot' : ''}" data-go="job" data-id="${o.id}">${glyph(o.kind)}<span><b>${quota[o.kind].title}</b><small>${places[o.region].name}${o.captives?.length ? ` · ${o.captives.join(' and ')} inside` : ''}</small></span><em>${threatName[o.threat]}${o.weeks < 2 ? '<br>Last week' : ''}</em></button>`
+  }
+  private planet() {
+    const c = this.war, core = c.ops.find((o) => o.kind === 'core'), fronts = c.regions.filter(C.ready).length
+    return `<aside class="panel jobs"><h2>Jobs</h2>${c.ops.length ? c.ops.map((o) => this.job(o)).join('') : '<p>Nothing this week.</p>'}
+      <section class="rising"><h3>The rising</h3><p>${core ? 'It’s started. Take the core before the week’s out.' : `When ${C.risingNeeds} regions are ready, you can give the word. A region’s ready with a cell at 5 strength and unrest at 60.`}</p>${core ? '' : `${pips(fronts, C.risingNeeds, 'big')}<button data-go="rise" ${C.canRise(c) ? 'class="main"' : 'disabled'}>Give the word</button>`}</section></aside>${this.regionPanel()}`
+  }
+  private regionPanel() {
+    const c = this.war, r = C.region(c, this.region), p = places[this.region], g = governors.find((v) => v.id === r.governor), cell = r.cell
+    const grip = `<div class="row"><span>Concord grip</span>${`<span class="meter"><i style="width:${r.grip}%;background:${colorOf(r)}"></i></span>`}<b>${Math.round(r.grip)}</b></div>`
+    return `<aside class="panel region"><h2>${p.name}</h2>${C.free(r) ? '<p class="good">Free.</p>' : ''}
+      ${grip}<div class="row"><span>Unrest</span>${bar(r.unrest, 'warm')}<b>${Math.round(r.unrest)}</b></div><div class="row"><span>Garrison</span>${pips(r.garrison, 5)}<b>${r.garrison}</b></div>
+      ${r.has.length ? `<ul class="has">${r.has.map((f) => `<li><b>${facilities[f][0]}</b> ${facilities[f][1]}</li>`).join('')}</ul>` : ''}
+      ${g ? `<div class="governor"><img src="faces/face-${g.face}.webp" alt=""><div><b>Governor ${g.name}</b><p>${g.way}. ${g.does}.</p></div></div>` : ''}
+      ${cell ? this.cell(r) : `<section class="cell"><h3>No cell here</h3><p>Find a few people who’ll listen, and give them something to do.</p><button data-go="found" ${c.founded || c.intel < C.contactCost ? 'disabled' : ''}>Make contact <small>${C.contactCost} intel</small></button>${c.founded ? '<p class="less">One new cell a week.</p>' : ''}</section>`}</aside>`
+  }
+  private cell(r: C.Region) {
+    const c = this.war, cell = r.cell!, sent = c.crew.find((m) => m.busy === r.id)
+    return `<section class="cell"><h3>The cell${cell.leader ? `, led by ${cell.leader}` : ''}</h3>
+      <div class="row"><span>Strength</span>${pips(cell.strength, 10, 'teal')}</div><div class="row"><span>Secrecy</span>${pips(cell.secrecy, 10, 'teal')}</div><div class="row"><span>Loyalty</span>${pips(cell.loyalty, 10, 'teal')}</div>
+      <div class="stances">${(Object.keys(C.stances) as C.Stance[]).map((s) => `<button data-go="stance" data-id="${s}" class="${cell.stance === s ? 'on' : ''}" ${s === 'rise' && cell.strength < 3 ? 'disabled' : ''}><b>${C.stances[s][0]}</b><small>${C.stances[s][1]}</small></button>`).join('')}</div>
+      ${sent ? `<p>${sent.name} is down there this week, training them. <button class="link" data-go="recall" data-id="${sent.name}">Call them back</button></p>` : `<button data-go="send">Send somebody to train them</button>`}
+      ${cell.leader ? '' : '<button data-go="leader">Give them a leader</button>'}</section>`
+  }
+  private rooms() {
+    const c = this.war
+    return `<aside class="panel ship"><h2>The Redbelly</h2><p>Hiding in the debris ring. Nobody looks at rubbish.</p><div class="row"><span>Power</span>${pips(C.powerUsed(c), C.powerOf(c), 'big')}<b>${C.powerUsed(c)}/${C.powerOf(c)}</b></div>
+      ${c.hull < 10 ? `<button data-go="hull" ${c.supplies < 20 ? 'disabled' : ''}>Patch the hull <small>20 supplies</small></button>` : ''}
+      <div class="rooms">${(Object.keys(C.rooms) as C.RoomId[]).map((id) => {
+        const r = c.rooms[id], d = C.rooms[id], next = d.levels[r.level]
+        return `<article class="room${r.on || !r.level ? '' : ' off'}" id="room-${id}"><header><h3>${d.name}</h3>${pips(r.level, 3)}${id !== 'reactor' && r.level ? `<button class="link" data-go="power" data-id="${id}">${r.on ? 'Switch off' : 'Switch on'}</button>` : ''}</header><p>${r.level ? d.levels[r.level - 1] : 'Not built. ' + d.does}</p>
+          ${next ? `<button data-go="upgrade" data-id="${id}" ${c.supplies < C.roomCost[r.level] ? 'disabled' : ''}>${r.level ? 'Upgrade' : 'Build'}: ${next} <small>${C.roomCost[r.level]} supplies${id === 'reactor' ? '' : ', +1 power'}</small></button>` : ''}</article>`
+      }).join('')}</div></aside>`
+  }
+  private member(m: C.Member, extra = '') {
+    const c = this.war, p = person(m.name), hp = C.healthOf(c, m), friends = Object.entries(m.bonds).filter(([n, v]) => v >= 3 && c.crew.some((x) => x.name === n)).map(([n]) => n)
+    const state = m.busy === 'leave' ? 'On leave' : m.busy ? `In ${places[m.busy]?.name}` : m.hurt >= hp * 0.5 ? 'Laid up' : m.hurt ? 'Hurt' : m.shaken ? 'Shaken' : 'Fit'
+    return `${face(m.name)}<div class="who"><h3>${m.name} <small>${C.ranks[m.rank]} ${trades[p.trade].name}</small></h3><p>${p.was}. “${p.says}”</p>
+      <p class="facts"><b class="${state === 'Fit' ? 'good' : 'less'}">${state}</b> ${hp - m.hurt}/${hp} health · ${traits[m.trait][0]} (${traits[m.trait][1].charAt(0).toLowerCase() + traits[m.trait][1].slice(1)})${m.kills ? ` · ${m.kills} kill${m.kills > 1 ? 's' : ''}` : ''}${m.scars ? ` · ${m.scars} scar${m.scars > 1 ? 's' : ''}` : ''}${friends.length ? ` · Close to ${friends.slice(0, 2).join(' and ')}` : ''}</p>${extra}</div>`
+  }
+  private crew() {
+    const c = this.war
+    return `<aside class="panel crew"><h2>Crew</h2><div class="people">${c.crew.map((m) => `<article>${this.member(m, m.rank < 4 ? `<span class="xp" title="${m.xp} of ${C.steps[m.rank]} experience"><i style="width:${(m.xp / C.steps[m.rank]) * 100}%"></i></span>` : '')}</article>`).join('')}</div>
+      <h2>Want to join</h2><div class="people">${c.pool.map((m) => {
+        const cost = trades[person(m.name).trade].cost
+        return `<article>${this.member(m, `<p>${trades[person(m.name).trade].does}.</p><button data-go="hire" data-id="${m.name}" ${c.supplies < cost || c.crew.length > 11 ? 'disabled' : ''}>Take them on <small>${cost} supplies, ${C.upkeep} a week</small></button>`)}</article>`
+      }).join('') || '<p>Nobody this week.</p>'}</div>
+      ${c.taken.length ? `<h2>In a cell</h2><div class="people">${c.taken.map((t) => `<article>${face(t.member.name)}<div class="who"><h3>${t.member.name}</h3><p>Taken in ${places[t.region].name}. A prison break might get them back.</p></div></article>`).join('')}</div>` : ''}
+      ${c.dead.length ? `<h2>Gone</h2><ul class="dead">${c.dead.map((d) => `<li><b>${d.name}</b> ${d.how}</li>`).join('')}</ul>` : ''}</aside>`
+  }
+  private lab() {
+    const c = this.war, rate = C.labRate(c)
+    return `<aside class="panel lab"><h2>Lab</h2><p>${rate ? `Taking their technology apart at ${rate} a week.` : 'The lab’s switched off.'}</p><div class="techs">${C.techs.map((t) => {
+      const got = c.known.includes(t.id), now = c.studying === t.id, shut = !got && !!t.needs && !c.known.includes(t.needs)
+      return `<button data-go="study" data-id="${t.id}" class="${got ? 'got' : now ? 'on' : ''}" ${got || shut ? 'disabled' : ''}><b>${t.name}</b><span>${t.does}</span><small>${got ? 'Done' : shut ? `Needs ${C.techs.find((v) => v.id === t.needs)!.name.toLowerCase()}` : now ? `${c.progress} of ${t.cost}` : rate ? `${Math.max(1, Math.ceil(t.cost / rate))} weeks` : `${t.cost} to do`}</small>${now ? bar((c.progress / t.cost) * 100, 'teal') : ''}</button>`
+    }).join('')}</div></aside>`
+  }
+
+  // ---- Boxes ----
+  private open(html: string, cls = '', stay = false) {
+    this.sheet.className = 'sheet ' + cls
+    stay ? (this.sheet.dataset.stay = '1') : delete this.sheet.dataset.stay
+    this.sheet.innerHTML = `${stay ? '' : '<button class="shut" data-go="close" aria-label="Close">×</button>'}${html}`
+    if (!this.sheet.open) this.sheet.showModal()
+    this.sheet.scrollTop = 0
+  }
+  private close() {
+    this.sheet.close()
+    this.op = undefined
+  }
+  private look(id: string) {
+    this.region = id
+    this.globe?.choose(id)
+    this.show('planet')
+  }
+  private brief(op: C.Op) {
+    const c = this.war
+    if (this.op !== op) {
+      this.squad = c.crew.filter((m) => C.fit(c, m)).sort((a, b) => b.rank - a.rank || a.hurt - b.hurt).slice(0, C.squadSize(c)).map((m) => m.name)
+      this.globe?.choose(op.region)
+      this.region = op.region
+    }
+    this.op = op
+    const size = C.squadSize(c), a = C.adaptedOf(c), learnt = [a.range && 'more shields', a.quiet && 'more eyes', a.blast > 1 && 'padded armour'].filter(Boolean)
+    const g = governors.find((v) => v.id === op.governor), spent = c.jobs >= C.jobsAWeek && op.kind !== 'boarding' && op.kind !== 'core' && op.kind !== 'defence'
+    const gain = [op.supplies && `${op.supplies} supplies`, op.intel && `${op.intel} intel`, { sabotage: 'Lattice −5', heist: '', prison: 'New recruits', assassination: 'No more governor', convoy: 'A weaker garrison', hijack: 'Unrest +20', defence: 'The cell lives', boarding: 'The ship', core: 'The war' }[op.kind]].filter(Boolean).join(' · ')
+    this.open(`<h2>${quota[op.kind].title}</h2><p class="where">${op.kind === 'boarding' ? 'Aboard the Redbelly' : places[op.region].name}</p><p>${quota[op.kind].brief}</p>
+      <dl class="facts"><dt>Guard</dt><dd>${pips(op.threat, 5)} ${threatName[op.threat]}</dd><dt>If it works</dt><dd>${gain}</dd>${g ? `<dt>Target</dt><dd>${g.name}</dd>` : ''}${op.captives?.length ? `<dt>Inside</dt><dd>${op.captives.join(', ')}</dd>` : ''}${learnt.length ? `<dt>They’ve learnt</dt><dd>${learnt.join(', ')}</dd>` : ''}</dl>
+      <h3>Who’s going <small>${this.squad.length} of ${size}</small></h3><div class="pick">${c.crew.map((m) => {
+        const ok = C.fit(c, m), hp = C.healthOf(c, m)
+        return `<button data-go="pick" data-id="${m.name}" class="${this.squad.includes(m.name) ? 'on' : ''}" aria-pressed="${this.squad.includes(m.name)}" ${ok ? '' : 'disabled'}>${face(m.name)}<b>${m.name}</b><small>${trades[person(m.name).trade].name}</small><small>${ok ? `${hp - m.hurt}/${hp} health` : m.busy ? 'Away' : 'Laid up'}</small></button>`
+      }).join('')}</div>
+      <footer><button class="main" data-go="launch" ${this.squad.length && !spent ? '' : 'disabled'}>${op.kind === 'boarding' ? 'Fight' : 'Go'}</button>${spent ? '<span class="less">You’ve done two jobs this week. The crew’s worn out.</span>' : op.weeks < 2 && op.kind === 'defence' ? '<span class="less">Leave it, and the cell’s gone by the weekend.</span>' : ''}</footer>`, 'brief', op.kind === 'boarding')
+  }
+  private launch() {
+    const c = this.war, op = this.op!, names = [...this.squad]
+    this.sheet.close()
+    this.keep()
+    this.ship?.pause()
+    this.root.dataset.screen = 'mission'
+    const t = deploy(C.missionOf(c, op), C.squadFor(c, names), C.modsOf(c))
+    this.mission = new MissionScreen(t, (o) => this.debrief(op, o), () => this.help())
+    this.root.append(this.mission.root)
+    this.mission.begin()
+  }
+  private debrief(op: C.Op, o: Outcome) {
+    const c = this.war, notes = C.settleJob(c, op, o)
+    this.mission?.root.remove()
+    this.mission = undefined
+    this.op = undefined
+    this.show(op.kind === 'boarding' ? 'ship' : 'planet')
+    if (c.ending) return
+    const won = o.done && o.fighters.some((f) => f.fate === 'home')
+    this.open(`<h2>${won ? 'It worked' : 'It didn’t work'}</h2><p class="where">${quota[op.kind].title}, ${places[op.region].name}</p>${this.notes(notes)}
+      <div class="back">${o.fighters.map((f) => `<figure class="${f.fate}">${face(f.name)}<figcaption><b>${f.name}</b><small>${f.fate === 'home' ? `${f.hp}/${f.max} health` : f.fate === 'dead' ? 'Killed' : 'Taken'}${f.kills ? ` · ${f.kills} down` : ''}</small></figcaption></figure>`).join('')}</div>
+      <p>${o.loud ? `The alarm ran for ${o.loud} turn${o.loud > 1 ? 's' : ''}, and they traced some of it back.` : 'Nobody ever knew you were there.'} Signature ${Math.round(c.signature)}.</p><footer><button class="main" data-go="close">Carry on</button></footer>`)
+  }
+  private notes = (list: C.Note[]) => `<ul class="notes">${list.map((n) => `<li class="${n.tone}">${n.text}.</li>`).join('')}</ul>`
+  private week() {
+    const c = this.war, was = { supplies: c.supplies, intel: c.intel, lattice: c.lattice, signature: c.signature }
+    C.endWeek(c)
+    play('click', 0.4)
+    this.show()
+    if (c.ending || c.raid || c.dilemma) return void (this.held = c.notes)
+    this.report(c.notes, was)
+  }
+  private held?: C.Note[]
+  private report(notes: C.Note[], was?: { supplies: number; intel: number; lattice: number; signature: number }) {
+    const c = this.war, by = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(Math.round(n))
+    this.open(`<h2>Week ${c.week}</h2>${notes.length ? this.notes(notes) : '<p>A quiet week. Nobody trusts it.</p>'}${was ? `<dl class="facts"><dt>Supplies</dt><dd>${by(c.supplies - was.supplies)}</dd><dt>Intel</dt><dd>${by(c.intel - was.intel)}</dd><dt>Signature</dt><dd>${by(c.signature - was.signature)}</dd><dt>Lattice</dt><dd>${by(c.lattice - was.lattice)}</dd></dl>` : ''}<footer><button class="main" data-go="close">Carry on</button></footer>`)
+  }
+  private dilemma() {
+    const c = this.war, d = c.dilemma!, q = C.dilemmas[d.id]
+    this.open(`<h2>${q.title}</h2><p>${q.text(places[d.region].name, d.who)}</p><div class="choices">${q.choices.map(([a, b], i) => `<button data-go="choose" data-id="${i}"><b>${a}</b><span>${b}</span></button>`).join('')}</div>`, 'dilemma', true)
+  }
+  private raid() {
+    const c = this.war
+    this.open(`<h2>They’ve found us</h2><p>A cruiser has come out from behind the planet and it isn’t passing by. Run now, or let them board and make them sorry.</p><div class="choices"><button data-go="flee"><b>Run</b><span>−3 hull and a third of the supplies. Signature drops to 35.</span></button><button data-go="fight" ${c.crew.some((m) => C.fit(c, m)) ? '' : 'disabled'}><b>Repel boarders</b><span>Hold out for seven turns. Lose, and it’s 5 hull.</span></button></div>`, 'raid', true)
+    play('boarding', 0.5)
+  }
+  private end() {
+    const c = this.war, words = {
+      free: ['The planet’s free', 'The Lattice went dark at four in the morning, and every window on the night side had a light in it. Somebody is still singing the song about you.'],
+      ship: ['The Redbelly is lost', 'She burned up over the sea. People on the beach thought it was a shooting star, and made a wish.'],
+      lattice: ['The Lattice is finished', 'It sees everything now. It saw you. There’s nowhere left on the planet, or above it, to hide.'],
+      spent: ['There’s nobody left', 'The ship’s still up there, in the rubbish, with the lights on.'],
+    }[c.ending!]
+    music(c.ending === 'free' ? 'ending' : 'reckoning')
+    const jobs = c.crew.reduce((n, m) => n + m.kills, 0)
+    this.open(`<h2>${words[0]}</h2><p>${words[1]}</p><dl class="facts"><dt>Weeks</dt><dd>${c.week}</dd><dt>Free regions</dt><dd>${c.regions.filter(C.free).length} of 18</dd><dt>Dead</dt><dd>${c.dead.length ? c.dead.map((d) => d.name).join(', ') : 'Nobody'}</dd><dt>Still here</dt><dd>${c.crew.map((m) => m.name).join(', ') || 'Nobody'}${jobs ? `, with ${jobs} kills between them` : ''}</dd></dl><footer><button class="main" data-go="leave">Back to the title</button></footer>`, c.ending === 'free' ? 'won' : 'lost', true)
+    localStorage.removeItem(slot)
+  }
+  help() {
+    this.open(`<h2>How it works</h2><div class="help"><section><h3>The war</h3><p>Every week you can do two jobs. Then the week ends, your cells do what you told them to, and the Concord does what it likes.</p><p><b>Signature</b> is how easy you are to find. Jobs raise it, and alarms raise it more. At 100 they board you.</p><p><b>The Lattice</b> is their surveillance network. Lose all your chances to blow up the works, and it covers the planet. That’s the end.</p><p><b>Cells</b> are how you win. Train them, keep them hidden, and when five regions are ready, give the word.</p></section>
+      <section><h3>The fights</h3><p>Everybody gets two actions. Firing ends their turn, so move first.</p><p>You start <b>hidden</b>. Red tiles are where a guard is looking. Knives are silent. Guns aren’t. Once the alarm’s up, more of them come every couple of turns, so do the job and leave.</p><p><b>Swarm.</b> Every different fighter who goes for the same target in a turn aims 10 better and does 1 more damage than the last.</p><p><b>Graze.</b> A near miss still does half.</p><p>Somebody who goes down is dying, not dead. A medic gets them up. Anybody else can stop the bleeding and carry them. Leave them, and they’re taken.</p></section>
+      <section><h3>Controls</h3><dl><dt>Click</dt><dd>Move, pick somebody, or aim. Click again to fire</dd><dt>1 to 7, F, L</dt><dd>Orders</dd><dt>Tab</dt><dd>Next fighter</dd><dt>Enter</dt><dd>Fire, or end the turn</dd><dt>Drag, WASD</dt><dd>Move the view</dd><dt>Q and E</dt><dd>Turn it</dd><dt>Wheel</dt><dd>Zoom</dd></dl></section></div>`, 'wide')
+  }
+  private choosing(what: 'send' | 'leader') {
+    const c = this.war, list = c.crew.filter((m) => !m.busy && (what === 'send' || m.rank >= 2))
+    this.open(`<h2>${what === 'send' ? 'Who’s training them?' : 'Who’s leading them?'}</h2><p>${what === 'send' ? 'They’re away until the end of the week, and can’t go on jobs.' : 'They leave the ship for good. The cell gets +2 strength and total loyalty. Hunters and up only.'}</p><div class="pick">${list.map((m) => `<button data-go="${what}-who" data-id="${m.name}">${face(m.name)}<b>${m.name}</b><small>${C.ranks[m.rank]} ${trades[person(m.name).trade].name}</small></button>`).join('') || '<p>Nobody can.</p>'}</div>`)
+  }
+
+  // ---- Every button ----
+  private go(what: string, id: string, b: HTMLButtonElement): void {
+    const c = this.c!, tried = (no?: string | void) => {
+      play(no ? 'ui-denied' : 'click', 0.35)
+      if (no) this.toast(no)
+      else this.show()
+    }
+    switch (what) {
+      case 'continue': this.c = C.load(localStorage.getItem(slot)); return this.c ? this.show('planet') : this.title()
+      case 'new': return this.newWar()
+      case 'begin': this.close(); this.c = C.begin((Math.random() * 2 ** 31) | 0, Number(id)); this.region = 'andes'; this.show('planet'); return this.help()
+      case 'help': return this.help()
+      case 'close': {
+        this.close()
+        const notes = this.held
+        this.held = undefined
+        return notes ? this.report(notes) : undefined
+      }
+      case 'menu': return this.open(`<h2>The Piranhas</h2><div class="choices"><button data-go="help"><b>How it works</b></button><button data-go="sound"><b>Sound is ${sound.on ? 'on' : 'off'}</b></button><button data-go="leave"><b>Back to the title</b><span>The war’s saved.</span></button></div>`)
+      case 'sound': setSound(!sound.on); return this.go('menu', '', b)
+      case 'leave': this.close(); return this.title()
+      case 'tab': play('click', 0.3); return this.show(id as Tab)
+      case 'room': return document.getElementById('room-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      case 'job': return this.brief(c.ops.find((o) => o.id === Number(id))!)
+      case 'pick': {
+        const at = this.squad.indexOf(id)
+        if (at >= 0) this.squad.splice(at, 1)
+        else if (this.squad.length < C.squadSize(c)) this.squad.push(id)
+        else return this.toast('The drop ship’s full')
+        const y = this.sheet.scrollTop
+        this.brief(this.op!)
+        this.sheet.scrollTop = y
+        return
+      }
+      case 'launch': return this.launch()
+      case 'week': return this.week()
+      case 'found': return tried(C.found(c, this.region))
+      case 'stance': return tried(C.order(c, this.region, id as C.Stance))
+      case 'send': case 'leader': return this.choosing(what)
+      case 'send-who': this.close(); return tried(C.train(c, this.region, id))
+      case 'leader-who': this.close(); return tried(C.lead(c, this.region, id))
+      case 'recall': C.recall(c, id); return tried()
+      case 'upgrade': return tried(C.upgrade(c, id as C.RoomId))
+      case 'power': return tried(C.toggle(c, id as C.RoomId))
+      case 'hull': return tried(C.patchHull(c))
+      case 'hire': return tried(C.hire(c, id))
+      case 'study': return tried(C.study(c, id))
+      case 'choose': {
+        C.choose(c, Number(id) as 0 | 1)
+        const notes = this.held
+        this.held = undefined
+        this.close()
+        this.show()
+        return notes ? this.report(notes) : undefined
+      }
+      case 'flee': {
+        C.flee(c)
+        this.close()
+        this.show()
+        return
+      }
+      case 'fight': return this.brief(C.boarders(c))
+      case 'rise': {
+        const no = C.rise(c)
+        tried(no)
+        if (!no) this.brief(c.ops.find((o) => o.kind === 'core')!)
+      }
+    }
+  }
+  private toast(text: string) {
+    const t = el('div', 'toast', text)
+    t.setAttribute('role', 'status')
+    ;(this.sheet.open ? this.sheet : this.root).append(t)
+    setTimeout(() => t.remove(), 2400)
+  }
+}

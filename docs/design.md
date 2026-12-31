@@ -1,0 +1,71 @@
+# The Piranhas: how the game works
+
+## The idea
+
+The Concord occupies the Earth. You have five people and a ship nobody's looking at. You can't beat an army, so you make it fight everywhere at once.
+
+Three things set it apart from XCOM 2:
+
+1. **Cells act on their own.** You don't own territory. You train people, tell them how to behave, and live with what they do.
+2. **Missions change the empire for good.** Blow up a works and the Lattice slows. Kill a governor and their bonus goes. The Concord also learns from how you fight.
+3. **You're always at risk.** Every loud job raises your signature, and at 100 they board the ship.
+
+## A week
+
+1. Pick up to two jobs from the list on the globe.
+2. Fight them.
+3. Heal, recruit, research, build rooms, and give the cells their orders.
+4. End the week. Cells act, the Lattice grows, reinforcements land, and sometimes something goes wrong at home.
+
+## A mission
+
+Squads of four to six on a 20 by 14 grid, with two actions each.
+
+- **Hidden.** You start unseen. Red tiles show where guards are looking. Knives are silent. Guns, satchels and bodies raise the alarm, and then reinforcements come every couple of turns.
+- **Swarm.** Every different fighter who has already attacked a target this turn adds 10 aim and 1 damage.
+- **Graze.** A near miss does half damage.
+- **Down isn't dead.** Fighters bleed for a few turns. A medic gets them up. Anybody can stop the bleeding and carry them out. Anybody left behind alive is taken, and can be rescued later.
+
+| Mission | What it does to the war |
+| --- | --- |
+| Sabotage | Destroys a Lattice works |
+| Heist | Supplies |
+| Prison break | Recruits, and your own people back |
+| Assassination | Removes a governor and their bonus |
+| Convoy ambush | Supplies, and a weaker garrison |
+| Hijack the signal | Unrest there and next door |
+| Cell defence | Saves a cell they've found |
+| Repel boarders | Saves the ship |
+| The Lattice core | Ends the war |
+
+Trades: Saboteur (satchels), Ghost (harder to notice, can vanish), Gunner (pins people down), Slicer (takes over drones), Medic.
+
+## The war
+
+- **Regions** have grip, unrest, a garrison of 1 to 5, and facilities: works, black sites, towers and barracks.
+- **Cells** have strength, secrecy and loyalty, and four stances: lie low, recruit, sabotage, rise up. One of your veterans can leave the ship for good to lead one.
+- **Governors.** Four, each with a bonus, until you kill them.
+- **Winning.** Five regions need a cell at 5 strength and unrest at 60. Then you give the word, every ready region rises, and you take the core. More regions rising makes the core easier.
+- **Losing.** The Lattice reaches 100, the hull reaches 0, or there's nobody left.
+
+## What came from where
+
+| From | What |
+| --- | --- |
+| Rangers | Soldiers, animation, gunfire, blood, deck kit and lighting, portraits, music and sound. Line of sight, cover and enemy judgement in the rules |
+| Rangers, older version | The previous Kestrel, now the *Redbelly* |
+| The War Atlas | The globe, the relief, region and frontier drawing, and the script that builds regions |
+| New here | Stealth, swarm, graze, carrying the wounded, all nine maps, the campaign, cells, governors, the ship's rooms, research and all the screens |
+
+## Balance so far
+
+A simple bot plays missions and whole wars. It wins nearly every light mission and few of the hardest. Its wars on the harder setting run from about 20 to 40 weeks and usually end in defeat. That measures the bot as much as the game: nobody has playtested it yet.
+
+## Next
+
+1. Play it, and tune threat, income and the Lattice clock.
+2. Two or three maps for each mission. There's one of each now, plus its mirror image.
+3. Scouting: hide a region's details until you've spent intel on it.
+4. Gear for each fighter. Upgrades apply to everybody at the moment.
+5. More dilemmas, and stories that carry on from one to the next.
+6. Governors who do something about you, not just sit there with a bonus.

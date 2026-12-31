@@ -1,0 +1,32 @@
+{
+  "name": "the-piranhas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/copy-worker.mjs && vite",
+    "build": "node scripts/copy-worker.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "geo": "node scripts/build-geo.mjs"
+  },
+  "dependencies": {
+    "@fontsource/anton": "^6.0.2",
+    "@fontsource/barlow": "^6.0.2",
+    "@fontsource/barlow-condensed": "^6.0.2",
+    "maplibre-gl": "^6.23.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@turf/area": "^7.5.1",
+    "@turf/bbox-clip": "^7.5.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "mapshaper": "^0.8.41",
+    "polylabel": "^2.1.0",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
