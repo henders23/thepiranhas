@@ -11,6 +11,7 @@
     "geo": "node scripts/build-geo.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/saira": "^6.0.2",
     "@fontsource/anton": "^6.0.2",
     "@fontsource/barlow": "^6.0.2",
     "@fontsource/barlow-condensed": "^6.0.2",
@@ -24,6 +25,7 @@
     "@types/three": "^0.187.0",
     "mapshaper": "^0.8.41",
     "polylabel": "^2.1.0",
+    "sharp": "^0.35.6",
     "topojson-client": "^3.1.0",
     "topojson-server": "^3.0.1",
     "typescript": "^7.1.2",
