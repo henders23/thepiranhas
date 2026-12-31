@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fieldCells, finds, place, plans, readPlan, ways, type Site, type Way } from '../src/rules/battlefield.ts'
-import { act, approach, bonus, chance, nearFinds, twists, type Twist, damage, deploy, endTurn, factors, living, notices, outcome, pack, paths, refuse, updateSight, watched, type Kind, type Tactical } from '../src/rules/tactics.ts'
+import { act, approach, bonus, chance, hackable, nearFinds, twists, type Twist, damage, deploy, endTurn, factors, living, notices, outcome, pack, paths, refuse, updateSight, watched, type Kind, type Tactical } from '../src/rules/tactics.ts'
 import { enemy, unit } from '../src/rules/units.ts'
 import { play, squad, where } from './bot.ts'
 
@@ -200,4 +200,12 @@ test('staying on the air says the rest', () => {
   assert.ok(outcome(t).done && !bonus(t))
   endTurn(t), endTurn(t)
   assert.equal(bonus(t), 1)
+})
+test('a slicer needs the keys to take over a walker', () => {
+  const t = floor(), a = unit(at(5, 5), { crew: 'Pym', name: 'Pym', trade: 'slicer', uses: 1 }), w = enemy('Titan', at(9, 5), { alert: true })
+  t.units = [a, w]
+  assert.equal(hackable(t, a).length, 0)
+  t.mods = { ...t.mods, keys: 1 }
+  assert.equal(act(t, a, { do: 'hack', at: 1 }), undefined)
+  assert.ok(!w.hostile)
 })

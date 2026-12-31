@@ -186,3 +186,40 @@ test('a war from before the story still loads', () => {
   assert.ok(back && !back.opening)
   for (let i = 0; i < 4 && !back.ending; i++) (back.dilemma = undefined), C.endWeek(back)
 })
+test('each branch opens for what you bring home, and not before', () => {
+  const c = C.begin(16), deep = (b: C.Branch) => C.studiable(c).some((t) => t.deep && t.branch === b)
+  C.settleStrike(c)
+  c.known.push('plates', 'optics', 'cipher', 'skin', 'presses')
+  for (const b of ['concord', 'synth', 'krell', 'people'] as const) assert.ok(!deep(b), b)
+  assert.ok(C.study(c, 'servos'))
+  C.settleJob(c, op('convoy', 'gulf'), won(c))
+  assert.ok(deep('concord') && !deep('synth'))
+  c.story.done.push('works')
+  C.settleJob(c, op('sabotage', 'gulf'), won(c, { extra: 1 }))
+  assert.ok(deep('synth') && !deep('krell'))
+  c.raid = true
+  C.flee(c)
+  assert.ok(deep('krell') && c.story.queue.some((q) => q.id === 'graveyard') && !deep('people'))
+  for (const r of c.regions.slice(0, 3)) r.cell = { strength: 3, secrecy: 9, loyalty: 7, stance: 'low', leader: '', weeks: 0 }
+  C.settleJob(c, op('heist', 'sahara'), won(c))
+  assert.ok(deep('people'))
+  for (const t of C.techs) if (t.needs) assert.equal(C.techs.find((v) => v.id === t.needs)?.branch, t.branch, t.id)
+})
+test('the new techs do what they say', () => {
+  const c = C.begin(17)
+  C.settleStrike(c)
+  c.opened.push('krell')
+  c.known.push('skin', 'cold'), (c.studying = 'shell'), (c.progress = 6), (c.hull = 10)
+  C.endWeek(c)
+  assert.ok(c.known.includes('shell') && c.hull === 13 && C.maxHull(c) === 13)
+  c.supplies = 100, c.raid = true
+  C.flee(c)
+  assert.ok(c.hull === 12 && c.supplies === 90 && c.signature === 20)
+  // The Shallows touch the High Cairns, and the High Cairns touch Greenwater.
+  const far = C.region(c, 'amazon'), was = far.unrest
+  C.settleJob(c, op('hijack', 'gulf'), won(c))
+  assert.equal(far.unrest, was)
+  c.known.push('radio')
+  C.settleJob(c, op('hijack', 'gulf'), won(c))
+  assert.equal(far.unrest, was + 6)
+})
