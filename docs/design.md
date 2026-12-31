@@ -51,6 +51,10 @@ Scenes and story jobs are in `src/rules/story.ts`, and every name on the planet 
 
 Some dilemmas come back weeks later because of what you chose.
 
+## The lab
+
+Twenty techs in five branches, one for each group you learn from. All but the Dockyard are split: the deeper half opens when you win a convoy (Concord), carry a mind out of a works (Synth), run from or survive a boarding (Krell), or have three cells at 6 loyalty (Movement). Five more come later, because they need ship combat or the ending: Cutting gear, Point guns, Listening in, Ghost echo and Wake-up call.
+
 ## The war
 
 - **Regions** have grip, unrest, a garrison of 1 to 5, and facilities: works, black sites, towers and barracks.
@@ -65,8 +69,7 @@ Some dilemmas come back weeks later because of what you chose.
 | --- | --- |
 | Rangers | Soldiers, animation, gunfire, blood, deck kit and lighting, portraits, music and sound. Line of sight, cover and enemy judgement in the rules |
 | Rangers, older version | The previous Kestrel, now the *Redbelly* |
-| The War Atlas | The globe, the relief, region and frontier drawing, and the script that builds regions |
-| New here | Stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research and all the screens |
+| New here | Stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research, the planet Ostra and its map, and all the screens |
 
 ## Balance so far
 
@@ -75,8 +78,7 @@ A simple bot plays missions and whole wars. It wins nearly every light mission a
 ## Next
 
 1. Play it, and tune threat, income and the Lattice clock.
-2. The tech tree in five branches, opened by what you bring home.
-3. Ship combat, about five minutes a fight, when a patrol finds you.
-4. The hulk, Prize crew, Walk them out and Cut the Quiet, and second maps for heist, convoy and sabotage.
-5. The Quiet, the last supper, governors in the finale, and the better ending, which has to be earned.
-6. Crew stories for the five starters.
+2. Ship combat, about five minutes a fight, when a patrol finds you.
+3. The hulk, Prize crew, Walk them out and Cut the Quiet, and second maps for heist, convoy and sabotage.
+4. The Quiet, the last supper, governors in the finale, and the better ending, which has to be earned.
+5. Crew stories for the five starters.

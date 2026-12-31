@@ -1,0 +1,45 @@
+.globe{isolation:isolate;overflow:hidden;background:#080a0d}
+.globe>canvas{position:absolute;inset:0;width:100%;height:100%}
+.planet-canvas{opacity:0;transition:opacity .5s;cursor:grab;touch-action:none}
+.globe.ready .planet-canvas{opacity:1}
+.planet-canvas.on-land{cursor:pointer}
+.planet-canvas.dragging{cursor:grabbing}
+.planet-links{pointer-events:none}
+.marks{position:absolute;inset:0;pointer-events:none;overflow:hidden;user-select:none;-webkit-user-select:none}
+.mark{position:absolute;left:0;top:0;width:0;height:0}
+.mark button,.mark-name:hover:not(:disabled){background:none}
+.mark button{pointer-events:auto;border:0;padding:0;min-height:0}
+.dragging~.marks button{pointer-events:none}
+.mark-name{position:absolute;left:0;top:2px;transform:translateX(-50%);display:grid;justify-items:center;gap:4px;padding:1px 4px!important;text-align:center;white-space:nowrap;transition:opacity .18s}
+.mark-name b{font:600 calc(15px*var(--near,1))/1.2 var(--face);letter-spacing:.012em;color:#fbf6ea;text-shadow:0 0 2px #050708,0 0 5px rgba(5,7,8,.9),0 1px 9px rgba(5,7,8,.75)}
+.mark.over .mark-name b,.mark.chosen .mark-name b{color:#fff}
+.mark.chosen .mark-name b{font-weight:750;font-size:calc(17px*var(--near,1))}
+.mark.crowded .mark-name{opacity:0;pointer-events:none}
+.mark-cell{width:46px;height:6px;background:#08110f;border:1px solid #04100e;outline:1px solid rgba(79,214,194,.55)}
+.mark-cell i{display:block;height:100%;background:var(--teal)}
+.mark-has{display:none;gap:5px;color:#f3ead6;filter:drop-shadow(0 0 2px #000) drop-shadow(0 1px 3px #000)}
+.marks.close .mark-has{display:flex}
+.mark-has svg{width:17px;height:17px}
+.jobs-here{position:absolute;left:0;bottom:3px;transform:translateX(-50%);display:flex;gap:4px}
+.mark-job{display:grid!important;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--amber)!important;color:#1d1200;box-shadow:0 0 0 2px #0a0c0e,0 3px 10px rgba(0,0,0,.6);transition:transform .12s}
+.mark-job svg{width:22px;height:22px}
+.mark-job.hot{background:var(--red)!important;color:#1d0400}
+.mark-job.tale{box-shadow:0 0 0 2px #0a0c0e,0 0 0 5px #fbf6ea,0 3px 12px rgba(0,0,0,.7)}
+.mark-job:hover{transform:scale(1.12)}
+.planet-tools{position:absolute;left:1rem;bottom:1rem;display:flex;align-items:stretch;gap:.6rem}
+.planet-zoom{display:flex;border:1px solid var(--line);border-radius:4px;background:var(--ink);overflow:hidden}
+.planet-zoom button{border:0;border-radius:0;background:none;width:46px;height:50px;padding:0;display:grid;place-items:center}
+.planet-zoom button:hover{background:#20282d}
+.planet-zoom button:focus-visible{outline-offset:-3px}
+.planet-key{padding:.55rem .7rem;background:var(--ink);border:1px solid var(--line);border-radius:4px;display:grid;grid-template-columns:1fr auto;gap:4px 0;width:9.5rem;font:500 .9rem/1 var(--face);color:var(--dim)}
+.planet-key i{grid-column:1/-1;height:7px;border-radius:2px}
+
+/* One family for the whole command deck. The missions keep their own. */
+:is(.hud,.sheet){font-family:var(--face)}
+:is(.hud,.sheet) :is(button,h3,.stat,.where,.choices span,.techs span){font-family:var(--face)}
+:is(.hud,.sheet) :is(button,h3){font-weight:600;font-stretch:94%}
+:is(.hud,.sheet) b{font-weight:650}
+.hud .top .logo{font:400 1.3rem Anton,sans-serif}
+:is(.hud,.sheet) small{font-weight:400}
+:is(.hud,.sheet) h2{font:700 1.65rem/1.12 var(--face);letter-spacing:-.005em}
+.week b{font:700 1.4rem/1 var(--face)}

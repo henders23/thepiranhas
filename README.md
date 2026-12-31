@@ -24,7 +24,7 @@ It's made for a desktop browser with a mouse and keyboard, and needs WebGL 2. Th
 | `npm run build` | Type check and production build into `dist/` |
 | `node --experimental-strip-types tests/balance.ts heist prison` | How often a middling player wins those missions, at each threat |
 | `node --experimental-strip-types tests/war.ts 1 2 3` | Plays whole wars with those seeds |
-| `npm run geo -- <folder>` | Rebuilds the regions from Natural Earth files |
+| `npm run planet` | Makes the planet again, after a change to `scripts/planet.mjs` |
 
 - `src/rules/` is the game itself, with no drawing in it: `tactics.ts` for missions, `campaign.ts` for the war.
 - `src/engine/` is the soldier animation, gunfire and lighting from Rangers.

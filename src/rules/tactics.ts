@@ -20,8 +20,8 @@ export type Cue =
   | { kind: 'heal'; actor: number; target: number; label?: string }
 
 // What the lab and the workshop have done for the squad.
-export type Mods = { aim: number; power: number; health: number; blast: number; charges: number; patch: number; swarm: number; graze: number; quiet: number; pierce: number; speed: number; hack: number }
-export const noMods: Mods = { aim: 0, power: 0, health: 0, blast: 0, charges: 0, patch: 0, swarm: 0, graze: 0, quiet: 0, pierce: 0, speed: 0, hack: 0 }
+export type Mods = { aim: number; power: number; health: number; blast: number; charges: number; patch: number; swarm: number; graze: number; quiet: number; pierce: number; speed: number; hack: number; keys: number }
+export const noMods: Mods = { aim: 0, power: 0, health: 0, blast: 0, charges: 0, patch: 0, swarm: 0, graze: 0, quiet: 0, pierce: 0, speed: 0, hack: 0, keys: 0 }
 export type Fighter = { name: string; rank: number; trait: Trait; hp?: number; aim?: number }
 export type Mission = { kind: Kind; site: Site; threat: number; seed: number; turned?: boolean; captives?: string[]; target?: string; adapted?: Adapted; way?: Way; twist?: Twist; extra?: Extra }
 // What's different about this one.
@@ -532,7 +532,7 @@ export const nearFriend = (t: Tactical, u: Unit) => living(t, true).filter((e) =
 export const nearHeld = (t: Tactical, u: Unit) => t.units.filter((v) => v.held && beside(u.pos, v.pos))
 export const nearFallen = (t: Tactical, u: Unit) => t.units.filter((v) => v !== u && !v.hostile && !v.hp && present(v) && (v.bleeding || v.stable) && distance(u.pos, v.pos) <= 1.5)
 export const patchable = (t: Tactical, u: Unit) => t.units.filter((v) => !v.hostile && present(v) && !v.held && !v.prize && !machine(v) && distance(u.pos, v.pos) <= 1.5 && (v.hp > 0 ? v.hp < v.max : v.bleeding > 0 || v.stable))
-export const hackable = (t: Tactical, u: Unit) => living(t, true).filter((e) => e.body === 'drone' && distance(u.pos, e.pos) <= hackRange && visible(t, u.pos, e.pos))
+export const hackable = (t: Tactical, u: Unit) => living(t, true).filter((e) => (e.body === 'drone' || (e.body === 'walker' && t.mods.keys > 0)) && distance(u.pos, e.pos) <= hackRange && visible(t, u.pos, e.pos))
 export const targets = (t: Tactical, u: Unit) => living(t, true).filter((e) => chance(t, u, e) > 0)
 
 // Why an order can't be given, or nothing if it can.
