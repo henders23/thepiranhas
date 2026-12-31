@@ -11,6 +11,7 @@ const styles: Record<string, Style> = {
   foundry: { floor: 0x8d8a82, wall: 0xa0705a, trim: 0x9c4224, lamp: 0xff8a3c, tiles: ['floor.tread', 'floor.grate', 'floor.long'], odd: ['floor.cable', 'floor.vent', 'floor.plate'], walls: ['wall.pipes', 'wall.vent', 'wall.panel', 'wall.lamp'], caps: ['cap.grate', 'cap.pipes'], props: ['prop.engine', 'prop.crate', 'prop.valve', 'prop.drums'] },
   counting: { floor: 0x8b9a86, wall: 0x93a48c, trim: 0x6f7a4c, lamp: 0x9be08a, tiles: ['floor.tile', 'floor.tile', 'floor.quad'], odd: ['floor.vent', 'floor.hatch'], walls: ['wall.panel', 'wall.screen', 'wall.lamp', 'wall.locker'], caps: ['cap.tray', 'cap.plain'], props: ['prop.drawers', 'prop.drawers', 'prop.bench', 'prop.server'] },
   brig: { floor: 0x808a86, wall: 0x8b9a94, trim: 0xb8652c, lamp: 0xe8f0d8, tiles: ['floor.quad', 'floor.plate', 'floor.tile'], odd: ['floor.vent', 'floor.grate', 'floor.hatch'], walls: ['wall.panel', 'wall.locker', 'wall.vent', 'wall.lamp'], caps: ['cap.band', 'cap.plain'], props: ['prop.barrier', 'prop.crate', 'prop.console', 'prop.bench'] },
+  dock: { floor: 0x6f7478, wall: 0x8a5a48, trim: 0xb8652c, lamp: 0xffb060, tiles: ['floor.long', 'floor.plate', 'floor.quad'], odd: ['floor.grate', 'floor.cable'], walls: ['wall.sheet', 'wall.panel', 'wall.lamp'], caps: ['cap.plain', 'cap.boards'], props: ['prop.crate', 'prop.crate', 'prop.drums', 'prop.sacks', 'prop.barrier'] },
   liner: { floor: 0x7a5644, wall: 0xd6c6a6, trim: 0x8a6a34, lamp: 0xffd9a0, tiles: ['floor.plank', 'floor.plank', 'floor.tile'], odd: ['floor.plank'], walls: ['wall.panel', 'wall.lamp', 'wall.panel', 'wall.screen'], caps: ['cap.boards'], props: ['prop.sofa', 'prop.sofa', 'prop.plinth'] },
   land: { floor: 0x7d745e, wall: 0x8c8268, trim: 0x54706a, lamp: 0xffd9a0, tiles: ['floor.earth'], odd: ['floor.earth'], walls: ['wall.sheet'], caps: ['cap.plain'], props: ['prop.crate', 'prop.barrier'], wild: true },
   marigold: { floor: 0xa88460, wall: 0xb58a5c, trim: 0x8c4630, lamp: 0xffa648, tiles: ['floor.plank', 'floor.plank', 'floor.quad'], odd: ['floor.grate', 'floor.hatch', 'floor.cable'], walls: ['wall.sheet', 'wall.lamp', 'wall.pipes', 'wall.locker'], caps: ['cap.boards'], props: ['prop.bedding', 'prop.stack', 'prop.sacks', 'prop.bedding', 'prop.drums'] },
@@ -22,16 +23,17 @@ const sides = [[0, 1], [1, 0], [0, -1], [-1, 0]]
 const pick = <V>(list: V[], n: number) => list[Math.min(list.length - 1, Math.floor(n * list.length))]
 const scaled = (color: number, by: number) => [16, 8, 0].reduce((all, s) => all | (Math.min(255, Math.round(((color >> s) & 255) * by)) << s), 0)
 export const wallHigh = 0.86
-export const spotProp: Record<string, string> = { sabotage: 'prop.engine', heist: 'prop.case', convoy: 'prop.wagon', hijack: 'prop.terminal', core: 'prop.server' }
+export const spotProp: Record<string, string> = { sabotage: 'prop.engine', heist: 'prop.case', convoy: 'prop.wagon', hijack: 'prop.terminal', core: 'prop.server', strike: 'prop.valve' }
+const findProp: Record<string, string> = { minds: 'prop.server', orderbook: 'prop.drawers', ledger: 'prop.drawers', records: 'prop.drawers' }
 
 export function dress(set: Dressing, t: Tactical, atOnce: boolean) {
   const { field } = t, style = styles[field.look] ?? styles.foundry, wild = !!style.wild
-  const wall = new Set(t.walls), cover = new Set(t.cover), shut = new Set(t.shut), aims = new Map(t.spots.map((s) => [s.pos, s.done]))
+  const wall = new Set(t.walls), cover = new Set(t.cover), shut = new Set(t.shut), aims = new Map(t.spots.filter((s) => !s.gone).map((s) => [s.pos, s.done])), finds = new Map(t.finds.map((f) => [f.pos, f.by >= 0]))
   siteUniforms.siteOn.value = siteUniforms.siteFog.value = 1
   siteUniforms.siteWild.value = wild ? 1 : 0
   lampColor.value.setHex(style.lamp)
   setSight((p) => (spotted(t, p) ? 1 : wild ? 0.55 : 0.36), (p) => heightAt(field, p), atOnce)
-  if (!set.begin([t.site, t.walls.length, t.cover.join('.'), t.shut.join('.'), field.broken, field.tanks, t.spots.map((s) => +s.done)].join('|'), false)) return
+  if (!set.begin([t.site, t.walls.length, t.cover.join('.'), t.shut.join('.'), field.broken, field.tanks, t.spots.map((s) => +s.done), t.finds.map((f) => f.by)].join('|'), false)) return
   const lamps: Lamp[] = []
   const shine = (p: number, color: number, power: number, reach?: number, dx = 0, dz = 0) => void lamps.push({ x: tileX(p, field) + dx, z: tileZ(p, field) + dz, color, power, reach })
   const solid = (x: number, z: number) => x < 0 || z < 0 || x >= fieldWidth || z >= fieldHeight || wall.has(z * fieldWidth + x)
@@ -82,6 +84,12 @@ export function dress(set: Dressing, t: Tactical, atOnce: boolean) {
         else set.put(name, x, y, z, 0, style.wall, done ? 0x3a3a3a : 0xff4b2e, { glow: done ? 0.1 : 1 })
         shine(p, done ? 0xff6a1a : 0xffb63a, done ? 0.9 : 1.8, 3.2)
       }
+      continue
+    }
+    if (finds.has(p)) {
+      const taken = finds.get(p), minds = t.extra === 'minds'
+      set.put(findProp[t.extra ?? ''] ?? 'prop.case', x, y, z, 0, style.wall, taken ? 0x3a3a3a : minds ? 0xb08cff : 0x4fd6c2, { glow: taken ? 0.05 : 1 })
+      if (!taken) shine(p, minds ? 0xb08cff : 0x4fd6c2, 1.9, 3)
       continue
     }
     if (cover.has(p)) {

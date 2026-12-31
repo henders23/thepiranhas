@@ -69,11 +69,19 @@ export type Unit = {
   acted: boolean
   yielded: boolean
   freed: boolean
+  // Worth more alive.
+  prize: boolean
+  // Talked to the Concord, and shouldn't have.
+  mole: boolean
+  // Which of the crew they used to know.
+  friend: string
+  // Weighed down by what they've picked up.
+  load: number
 }
 const blank: Omit<Unit, 'pos'> = {
   crew: '', name: '', hostile: false, body: 'human', from: 'Human', trade: 'slicer', role: 'Fighter', coat: 0, hp: 5, max: 5, ap: 2, aim: 60, power: 3, knife: 4, speed: 5, range: 12,
   armour: 0, uses: 0, trait: '', leader: false, watch: 0, guard: false, suppressed: false, unseen: false, alert: false, face: [0, 1], route: [], leg: 0, bleeding: 0, stable: false, carrying: -1,
-  carried: false, gone: false, left: false, held: false, inbound: false, arrived: -1, turned: 0, vip: false, kills: 0, acted: false, yielded: false, freed: false,
+  carried: false, gone: false, left: false, held: false, inbound: false, arrived: -1, turned: 0, vip: false, kills: 0, acted: false, yielded: false, freed: false, prize: false, mole: false, friend: '', load: 0,
 }
 export const unit = (pos: number, given: Partial<Unit>): Unit => ({ ...blank, face: [0, 1], route: [], pos, ...given })
 export function enemy(role: Role, pos: number, given: Partial<Unit> = {}): Unit {

@@ -1,6 +1,6 @@
 import { fieldCells, fieldWidth } from '../rules/battlefield.ts'
 import { person, faceOf, trades } from '../rules/people.ts'
-import { act, achieved, airtime, blastTiles, canKnife, chance, convoyLeft, damage, distance, endTurn, factors, grazeBand, hackable, holdFor, living, nearFallen, nearHeld, nearSpots, noWayOut, outcome, pack, patchable, paths, present, quota, refuse, spotted, throwRange, visible, watched, type Cue, type Order, type Outcome, type Tactical, type Unit } from '../rules/tactics.ts'
+import { act, achieved, airtime, blastTiles, canKnife, chance, convoyLeft, damage, distance, endTurn, factors, grazeBand, hackable, holdFor, living, bonus, extras, nearFallen, nearFinds, nearFriend, nearHeld, nearSpots, noWayOut, outcome, pack, patchable, paths, present, quota, refuse, seizable, spotted, throwRange, twists, visible, watched, type Cue, type Order, type Outcome, type Tactical, type Unit } from '../rules/tactics.ts'
 import { profiles } from '../rules/units.ts'
 import { verdict } from '../engine/impact.ts'
 import { cueSound, music, play } from '../audio.ts'
@@ -41,6 +41,8 @@ export class MissionScreen {
       clearInterval(ready)
       this.q('.wait').remove()
       this.say(quota[this.t.kind].title, quota[this.t.kind].brief, 3200)
+      const odd = this.t.twist && twists[this.t.twist]
+      if (odd) setTimeout(() => !this.closed && this.say(odd[0], odd[1] + '.', 3600), 3400)
     }, 100)
   }
   private q = (s: string) => this.root.querySelector(s) as HTMLElement
@@ -68,7 +70,7 @@ export class MissionScreen {
     if (!alarm && t.alarm) {
       play('alert', 0.5)
       music('reckoning')
-      setTimeout(() => this.say('Alarm', t.log.findLast((l) => /all know|heard that/.test(l)) ?? 'They all know now', 2200, true), 300)
+      setTimeout(() => this.say('Alarm', t.log.findLast((l) => /all know|heard that|know where from/.test(l)) ?? 'They all know now', 2200, true), 300)
     }
     this.draw()
     if (t.over) this.finish()
@@ -89,7 +91,7 @@ export class MissionScreen {
         if (this.closed) return
         if (this.view.busy) return void setTimeout(go, 60)
         this.locked = false
-        const news = t.log.slice(from).filter((l) => /more of them|dead|got away|On the air|console|gone out|moving|down for/.test(l))
+        const news = t.log.slice(from).filter((l) => /more of them|dead|got away|On the air|console|gone out|is out|Still talking|That’s all|moving|down for/.test(l))
         if (news.length && !(!alarm && t.alarm)) this.say(news.at(-1)!, '', 1800)
         const next = t.units.indexOf(this.mine[0])
         if (!this.mine.includes(this.u)) t.selected = Math.max(0, next)
@@ -150,7 +152,11 @@ export class MissionScreen {
     }
     const plain = (o: Order, name: string, tip: string, key: string, hot = false) => list.push({ id: o.do, name, tip, key, no: refuse(t, u, o), hot, run: () => this.order(o) })
     const spot = nearSpots(t, u)[0], held = nearHeld(t, u)[0]
-    if (spot && !(t.kind === 'hijack' && t.airing)) plain({ do: 'use', to: spot.pos }, { heist: 'Empty it', hijack: 'Broadcast' }[t.kind as string] ?? 'Plant charge', 'Do what you came for', 'F', true)
+    if (spot && !(t.kind === 'hijack' && t.airing)) plain({ do: 'use', to: spot.pos }, { heist: 'Empty it', hijack: 'Broadcast', strike: 'Let it go' }[t.kind as string] ?? 'Plant charge', 'Do what you came for', 'F', true)
+    const find = nearFinds(t, u)[0], caught = seizable(t, u)[0], friend = nearFriend(t, u)[0]
+    if (find !== undefined) plain({ do: 'take', to: find }, extras[t.extra!].take!, extras[t.extra!].brief, 'G', true)
+    if (caught) plain({ do: 'seize', at: t.units.indexOf(caught) }, 'Tie them up', `Take ${caught.name} alive`, 'G', true)
+    if (friend) plain({ do: 'talk', at: t.units.indexOf(friend) }, 'Talk to them', 'They used to know each other', 'T', true)
     if (held) plain({ do: 'free', at: t.units.indexOf(held) }, 'Cut loose', `Free ${held.name}`, 'F', true)
     if (t.exits.includes(u.pos) && !noWayOut(t) && achieved(t)) plain({ do: 'leave' }, 'Leave', 'Get out', 'L', true)
     if (u.gone) return list
@@ -227,11 +233,18 @@ export class MissionScreen {
     if (t.kind === 'prison') goals.push(mark(achieved(t), `Prisoners out ${t.units.filter((v) => v.role === 'Captive' && v.left).length} of ${t.units.filter((v) => v.role === 'Captive').length}`))
     if (t.kind === 'assassination') goals.push(mark(achieved(t), t.units.some((v) => v.vip && v.gone) ? `${t.units.find((v) => v.vip)!.name} got away` : `Kill ${t.units.find((v) => v.vip)?.name}`))
     if (t.kind === 'hijack') goals.push(mark(t.airing > airtime, !t.airing ? 'Reach the console' : t.airing > airtime ? 'It went out' : `Stay within 3 of the console. ${airtime + 1 - t.airing} more`))
+    if (t.kind === 'strike') goals.push(mark(n === t.spots.length, `Clamps off ${n} of ${t.spots.length}`))
+    if (t.extra) {
+      const got = t.finds.filter((f) => f.by >= 0).length, bound = t.units.some((v) => v.prize && !v.hostile)
+      const now = t.extra === 'minds' ? ` ${got} of ${t.finds.length}` : bound ? (noWayOut(t) ? '. Got them' : '. Now carry them out') : got && !bonus(t) ? '. Now get it home' : t.extra === 'air' && t.airing > airtime && t.airing <= airtime + 2 ? `. ${airtime + 3 - t.airing} more` : ''
+      goals.push(`<li class="extra${bonus(t) || (noWayOut(t) && bound) ? ' ok' : ''}">${extras[t.extra].title}${now}</li>`)
+    }
     if (noWayOut(t)) goals.push(mark(false, `Hold for ${Math.max(1, holdFor - t.round + 1)} more`))
-    else goals.push(mark(false, `Everybody out · ${t.units.filter((v) => v.left && v.crew).length} away`))
-    this.q('.goal').innerHTML = `<h2>${title.title}</h2><ul>${goals.join('')}</ul>`
+    else goals.push(mark(false, `${t.kind === 'strike' ? 'Everybody aboard' : 'Everybody out'} · ${t.units.filter((v) => v.left && v.crew).length} away`))
+    this.q('.goal').innerHTML = `<h2>${title.title}</h2><ul>${goals.join('')}</ul>${t.kind === 'strike' ? `<p class="hint">${this.hint()}</p>` : ''}`
     const next = Math.max(1, t.wave - t.round + 1)
     this.q('.state').innerHTML = t.alarm ? `<b class="loud">Alarm</b><span>${t.cleared ? 'No more coming' : `More of them in ${next}`}</span>` : `<b class="quiet">Hidden</b><span>Stay out of the red</span>`
+    if (t.twist) this.q('.state').innerHTML += `<small title="${twists[t.twist][1]}">${twists[t.twist][0]}</small>`
     this.root.classList.toggle('alarm', !!t.alarm)
     // Cards.
     const cards = t.units.map((v, i) => {
@@ -254,6 +267,18 @@ export class MissionScreen {
     this.ground()
     this.heads()
   }
+  // The first fight explains itself as it goes.
+  private hint() {
+    const { t, u } = this
+    if (!t.alarm) {
+      if (this.marks('knife').some((e) => !e.alert)) return 'They haven’t seen you. A knife is silent.'
+      if (nearSpots(t, u).length) return 'That’s a clamp. Letting it go wakes everybody, so get the others close to the ramp first.'
+      return t.round < 2 ? 'Click a tile to move. Everybody gets two actions. Red tiles are where a guard is looking.' : 'Come up behind a guard and use a knife, or walk round them. The clamps are at the top and bottom of the ship.'
+    }
+    if (achieved(t)) return t.exits.includes(u.pos) ? 'You’re on the ramp. Press Leave.' : 'She’s loose. Get everybody to the green tiles and press Leave.'
+    if (living(t, true).some((e) => (t.bites[t.units.indexOf(e)] ?? []).length === 1)) return 'Send somebody else at the same target. Each different fighter hits it harder. That’s the swarm.'
+    return 'End a move beside something solid. More of them come every couple of turns, so don’t stay to win.'
+  }
   private ground() {
     const { t, u } = this
     if (this.locked || this.closed || !u || u.hostile) return this.view.overlay({})
@@ -263,6 +288,7 @@ export class MissionScreen {
     this.view.overlay({
       reach: this.mode === 'blast' ? new Set(fieldCells.filter((p) => distance(u.pos, p) <= throwRange && !t.walls.includes(p) && visible(t, u.pos, p))) : reach && new Set([u.pos, ...reach.keys()]),
       watch: watched(t, u), danger, path: near?.length ? near : undefined, exits: noWayOut(t) ? [] : t.exits, marks: todo,
+      bonus: t.finds.filter((f) => f.by < 0).map((f) => f.pos).concat(t.units.filter((v) => (v.mole || v.friend || (v.prize && !v.vip)) && v.hostile && v.hp > 0 && present(v) && spotted(t, v.pos) && !(v.friend && v.alert)).map((v) => v.pos)),
       at: this.aim >= 0 ? t.units[this.aim].pos : this.over,
     })
   }
@@ -271,7 +297,7 @@ export class MissionScreen {
     const i = this.aim >= 0 ? this.aim : hovered, e = t.units[i]
     box.hidden = !e || !u || !e.hostile
     if (box.hidden) return
-    const note = e.vip ? 'The one you came for.' : profiles[e.role as keyof typeof profiles]?.note ?? ''
+    const note = e.friend && !e.alert ? `Knows ${e.friend}. They can get within 2 tiles, unseen, and talk.` : e.mole ? 'Knows everybody in the cell by name.' : e.prize && !e.vip ? 'Worth more alive.' : e.vip ? 'The one you came for.' : profiles[e.role as keyof typeof profiles]?.note ?? ''
     const odds = chance(t, u, e), swarm = pack(t, u, e)
     const graze = Math.min(100 - odds, grazeBand(t, u))
     box.innerHTML = `<h3>${e.name}</h3><p class="hp">${e.hp} of ${e.max} health${e.armour ? ` · ${e.armour} armour` : ''}${e.alert ? '' : ' · hasn’t seen you'}</p><p>${note}</p>` +
@@ -287,7 +313,7 @@ export class MissionScreen {
       h.className = `head${u.hostile ? ' foe' : ''}${i === this.aim ? ' aimed' : ''}`
       h.dataset.show = String(present(u) && !u.carried && (!down || (!u.hostile && (u.bleeding > 0 || u.stable))) && (!u.hostile || spotted(t, u.pos)))
       const swarm = u.hostile && u.hp ? (t.bites[i] ?? []).length : 0
-      h.innerHTML = down ? `<b>${u.bleeding ? `Dying · ${u.bleeding}` : 'Out cold'}</b>` : `${swarm ? `<u>×${swarm + 1}</u>` : ''}${u.watch ? '<i>watching</i>' : u.suppressed ? '<i>pinned</i>' : u.guard ? '<i>hunkered</i>' : u.unseen ? '<i>unseen</i>' : u.vip || u.leader ? `<i>${u.vip ? 'target' : 'officer'}</i>` : ''}<span>${Array.from({ length: Math.min(u.max, 20) }, (_, k) => `<s class="${k < u.hp ? '' : 'off'}"></s>`).join('')}</span>`
+      h.innerHTML = down ? `<b>${u.bleeding ? `Dying · ${u.bleeding}` : u.prize ? 'Tied up' : 'Out cold'}</b>` : `${swarm ? `<u>×${swarm + 1}</u>` : ''}${u.watch ? '<i>watching</i>' : u.suppressed ? '<i>pinned</i>' : u.guard ? '<i>hunkered</i>' : u.unseen ? '<i>unseen</i>' : u.friend && u.hostile && !u.alert ? `<i>knows ${u.friend}</i>` : u.mole ? '<i>informer</i>' : u.vip || u.leader ? `<i>${u.vip ? 'target' : 'officer'}</i>` : ''}<span>${Array.from({ length: Math.min(u.max, 20) }, (_, k) => `<s class="${k < u.hp ? '' : 'off'}"></s>`).join('')}</span>`
     })
   }
   private place() {

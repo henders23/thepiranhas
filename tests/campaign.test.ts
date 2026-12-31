@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import * as C from '../src/rules/campaign.ts'
 import { faceOf, people } from '../src/rules/people.ts'
+import { beats, scenes } from '../src/rules/story.ts'
 import { governors, places } from '../src/rules/world.ts'
 import type { Kind, Outcome } from '../src/rules/tactics.ts'
 
-const won = (c: C.Campaign, given: Partial<Outcome> = {}): Outcome => ({ verdict: 'won', done: true, fighters: c.crew.slice(0, 4).map((m) => ({ name: m.name, hp: 6, max: 8, fate: 'home' as const, kills: 1 })), freed: [], loose: 0, loot: 2, loud: 0, tally: { kills: 4, blasts: 1, knives: 1, shots: 6, swarm: 0 }, ...given })
+const won = (c: C.Campaign, given: Partial<Outcome> = {}): Outcome => ({ verdict: 'won', done: true, fighters: c.crew.slice(0, 4).map((m) => ({ name: m.name, hp: 6, max: 8, fate: 'home' as const, kills: 1 })), extra: 0, talked: '', shot: '', freed: [], loose: 0, loot: 2, loud: 0, tally: { kills: 4, blasts: 1, knives: 1, shots: 6, swarm: 0 }, ...given })
 const op = (kind: Kind, region: string, given: Partial<C.Op> = {}): C.Op => ({ id: 900, kind, region, threat: 2, weeks: 1, supplies: 20, intel: 5, turned: false, ...given })
 
 test('the map joins up both ways, and matches the regions on the globe', () => {
@@ -112,4 +113,76 @@ test('numbers stay in range through a long, quiet war', () => {
     }
     assert.ok(c.ending, 'doing nothing loses')
   }
+})
+test('the story comes in order, and only once you’ve earned it', () => {
+  const c = C.begin(11)
+  C.settleStrike(c)
+  assert.ok(!c.opening && c.story.queue[0].id === 'landed')
+  const next = () => c.ops.find((o) => o.story)
+  assert.equal(next(), undefined)
+  for (let i = 0; i < 3; i++) C.settleJob(c, op('heist', 'gulf'), won(c))
+  assert.equal(next()?.story, 'post')
+  // Make a mess of it, and it comes back later.
+  C.settleJob(c, next()!, won(c, { done: false }))
+  assert.equal(next(), undefined)
+  C.endWeek(c), C.endWeek(c)
+  assert.equal(next()?.story, 'post')
+  C.settleJob(c, next()!, won(c))
+  assert.equal(next(), undefined)
+  for (const id of ['gulf', 'amazon']) c.regions.find((r) => r.id === id)!.cell = { strength: 3, secrecy: 9, loyalty: 5, stance: 'low', leader: '', weeks: 0 }
+  C.settleJob(c, op('sabotage', 'gulf'), won(c))
+  assert.equal(next()?.story, 'works')
+  assert.equal(C.extraOf(c, op('sabotage', 'gulf')), 'orderbook')
+  C.settleJob(c, next()!, won(c, { extra: 2 }))
+  assert.ok(C.truth(c) && c.minds === 2 && C.extraOf(c, op('sabotage', 'gulf')) === 'minds')
+  C.settleJob(c, op('prison', 'andes'), won(c))
+  assert.ok(next()?.story === 'ward' && next()!.captives!.includes('Baek'))
+  C.settleJob(c, next()!, won(c, { freed: ['Baek'] }))
+  assert.ok(c.crew.some((m) => m.name === 'Baek'))
+  assert.deepEqual(c.story.done, beats.map((b) => b.id))
+})
+test('every scene can be told, whoever’s left to tell it', () => {
+  const c = C.begin(12)
+  for (const crew of [c.crew, []]) for (const governor of [true, false]) {
+    c.crew = crew
+    if (!governor) for (const r of c.regions) r.governor = ''
+    for (const [id, s] of Object.entries(scenes)) for (const l of s.lines(c, 'Meridian')) {
+      assert.ok(l.says && !/undefined/.test(l.says), id)
+      if (l.face) assert.ok(existsSync('public/' + l.face), l.face)
+    }
+  }
+})
+test('scouting and cells open other ways in', () => {
+  const c = C.begin(13), o = op('sabotage', 'gulf'), open = () => C.waysIn(c, o).filter((w) => !w.no).map((w) => w.id)
+  assert.deepEqual(open(), ['front'])
+  o.way = 'cell'
+  assert.equal(C.missionOf(c, o).way, undefined)
+  assert.equal(C.scout(c, o), undefined)
+  C.region(c, 'gulf').cell = { strength: 3, secrecy: 5, loyalty: 5, stance: 'low', leader: '', weeks: 0 }
+  assert.deepEqual(open(), ['front', 'side', 'cell'])
+  assert.equal(C.missionOf(c, o).way, 'cell')
+  c.intel = 0
+  assert.ok(C.scout(c, op('heist', 'andes')))
+})
+test('sending children with messages comes back to you', () => {
+  const c = C.begin(14)
+  C.settleStrike(c)
+  c.dilemma = { id: 'boy', region: 'andes', who: '' }
+  C.choose(c, 1)
+  for (let i = 0; i < 9 && (c.dilemma as { id: string } | undefined)?.id !== 'caught'; i++) {
+    c.dilemma = undefined
+    C.region(c, 'andes').cell!.secrecy = 10
+    c.ops = c.ops.filter((o) => o.kind !== 'defence')
+    C.endWeek(c)
+    C.region(c, 'andes').cell ??= { strength: 5, secrecy: 9, loyalty: 9, stance: 'low', leader: '', weeks: 0 }
+  }
+  assert.equal(c.dilemma?.id, 'caught')
+})
+test('a war from before the story still loads', () => {
+  const c = JSON.parse(C.save(C.begin(15)))
+  c.version = 1
+  for (const k of ['opening', 'story', 'tally', 'minds', 'captured', 'tipped', 'later']) delete c[k]
+  const back = C.load(JSON.stringify(c))!
+  assert.ok(back && !back.opening)
+  for (let i = 0; i < 4 && !back.ending; i++) (back.dilemma = undefined), C.endWeek(back)
 })

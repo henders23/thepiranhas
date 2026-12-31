@@ -1,5 +1,7 @@
 import { people, person, traits, trades, type Trait } from './people.ts'
-import { noMods, rand, sites, type Fighter, type Kind, type Mission, type Mods, type Outcome } from './tactics.ts'
+import { noMods, rand, sites, type Extra, type Fighter, type Kind, type Mission, type Mods, type Outcome, type Twist } from './tactics.ts'
+import { ways, type Way } from './battlefield.ts'
+import { beats } from './story.ts'
 import { governors, places, type Facility } from './world.ts'
 
 // The war as a whole, a week at a time. Everything here is plain data, so a save is just the state written down.
@@ -14,7 +16,14 @@ export const stances: Record<Stance, [string, string]> = {
 export type Cell = { strength: number; secrecy: number; loyalty: number; stance: Stance; leader: string; weeks: number }
 export type Region = { id: string; grip: number; unrest: number; garrison: number; has: Facility[]; lost: [Facility, number][]; governor: string; cell?: Cell }
 export type Member = { name: string; rank: number; xp: number; trait: Trait; hurt: number; kills: number; jobs: number; scars: number; shaken: number; busy: string; bonds: Record<string, number> }
-export type Op = { id: number; kind: Kind; region: string; threat: number; weeks: number; supplies: number; intel: number; governor?: string; captives?: string[]; turned: boolean }
+export type Op = { id: number; kind: Kind; region: string; threat: number; weeks: number; supplies: number; intel: number; governor?: string; captives?: string[]; turned: boolean; twist?: Twist; scouted?: boolean; way?: Way; message?: Message; story?: string }
+// What you say when you've got the console.
+export type Message = 'anger' | 'call' | 'truth'
+export const messages: Record<Message, [string, string]> = {
+  anger: ['Read out the names', 'The ones who died on dock seven. Unrest +20 here, +6 next door'],
+  call: ['Tell them where to find us', 'Unrest +8. Cells here and next door get +1 strength, and somebody comes looking for you'],
+  truth: ['Tell them what the Lattice is', 'Unrest +14 here, +10 next door. Technicians walk out, and the Lattice drops 2'],
+}
 export type RoomId = 'workshop' | 'lab' | 'medbay' | 'training' | 'comms' | 'stealth' | 'hangar' | 'reactor'
 export type Room = { level: number; on: boolean }
 export type Note = { tone: 'good' | 'bad' | 'plain'; text: string; region?: string }
@@ -62,7 +71,7 @@ const newMember = (c: { seed: number }, name: string): Member => ({ name, rank: 
 
 export function begin(seed = Date.now() | 0, easy = 0) {
   const c = {
-    version: 1, seed, week: 1, easy,
+    version: 2, seed, week: 1, easy,
     supplies: 110, intel: 30, hull: 10, signature: 10, lattice: 8,
     crew: [] as Member[], pool: [] as Member[], dead: [] as { name: string; week: number; how: string }[], taken: [] as { member: Member; region: string }[],
     regions: Object.entries(places).map(([id, p]): Region => ({ id, grip: p.grip, unrest: p.unrest, garrison: p.garrison, has: [...p.has], lost: [], governor: p.governor ?? '' })),
@@ -79,6 +88,15 @@ export function begin(seed = Date.now() | 0, easy = 0) {
     notes: [] as Note[], history: [] as { week: number; grip: number; lattice: number }[],
     ending: undefined as Ending | undefined,
     met: [] as string[],
+    // The strike comes first. Everything else starts after it.
+    opening: true,
+    // Scenes waiting to be read, the story jobs that are done, and when to offer the next one.
+    story: { queue: [] as { id: string; region: string }[], done: [] as string[], offered: [] as string[], again: 0 },
+    tally: { jobs: 0, sabotage: 0, prison: 0 },
+    minds: 0, captured: [] as string[],
+    // Everything's scouted for free up to this week.
+    tipped: 0,
+    later: [] as { id: string; week: number; region: string }[],
   }
   for (const name of ['Doyle', 'Crake', 'Baptiste', 'Lune', 'Crossing']) c.crew.push(newMember(c, name))
   const andes = region(c as never, 'andes')
@@ -199,8 +217,33 @@ export function patchHull(c: Campaign) {
 
 // ---- Jobs ----
 export const jobsAWeek = 2
+export const scoutCost = 5
+// Once you've seen the racks, you can't not look.
+export const truth = (c: Campaign) => c.story.done.includes('works')
+export function extraOf(c: Campaign, op: Op): Extra | undefined {
+  if (op.kind === 'sabotage') return truth(c) || op.story === 'works' ? 'minds' : 'orderbook'
+  return ({ heist: 'ledger', prison: 'records', convoy: 'sled', assassination: 'alive', hijack: 'air', defence: 'informer', boarding: 'officer' } as Partial<Record<Kind, Extra>>)[op.kind]
+}
+export const canScout = (op: Op) => !op.scouted && !['defence', 'boarding', 'strike', 'core'].includes(op.kind)
+export function scout(c: Campaign, op: Op) {
+  if (!canScout(op)) return 'Nothing more to find out'
+  if (c.intel < scoutCost) return 'Not enough intel'
+  c.intel -= scoutCost
+  op.scouted = true
+}
+// Every way in there might be, and why you can't use it if you can't.
+export function waysIn(c: Campaign, op: Op): { id: Way; name: string; does: string; no?: string }[] {
+  const at = ways[sites[op.kind]], cell = region(c, op.region).cell
+  if (!at) return []
+  return [
+    { id: 'front', name: 'The landing', does: 'Furthest from the job, and nearest the way home' },
+    ...(at.side ? [{ id: 'side' as const, ...at.side, no: op.scouted || op.kind === 'core' ? undefined : 'Scout it first' }] : []),
+    ...(at.cell ? [{ id: 'cell' as const, ...at.cell, does: at.cell.does + '. You can leave that way too', no: cell && cell.strength >= 3 ? undefined : 'Needs a cell there at 3 strength' }] : []),
+  ]
+}
 export function missionOf(c: Campaign, op: Op): Mission {
-  return { kind: op.kind, site: sites[op.kind], threat: op.threat, seed: (c.seed ^ (op.id * 7919)) | 0, turned: op.turned, captives: op.captives, target: governors.find((g) => g.id === op.governor)?.name, adapted: adaptedOf(c) }
+  const way = waysIn(c, op).find((w) => w.id === op.way && !w.no)?.id
+  return { way, twist: op.twist, extra: extraOf(c, op), kind: op.kind, site: sites[op.kind], threat: op.threat, seed: (c.seed ^ (op.id * 7919)) | 0, turned: op.turned, captives: op.captives, target: governors.find((g) => g.id === op.governor)?.name, adapted: adaptedOf(c) }
 }
 export function squadFor(c: Campaign, names: string[]): Fighter[] {
   return names.map((name) => {
@@ -220,10 +263,85 @@ const lose = (r: Region, f: Facility) => {
   r.has = r.has.filter((x) => x !== f)
   r.lost.push([f, 7])
 }
+// Nobody's left behind on the dock. It costs you anyway.
+export function settleStrike(c: Campaign, o?: Outcome) {
+  const from = c.notes.length
+  c.opening = false
+  c.ops = c.ops.filter((v) => v.kind !== 'strike')
+  c.hull = !o || o.done ? 9 : 7
+  for (const f of o?.fighters ?? []) {
+    const m = c.crew.find((v) => v.name === f.name)
+    if (!m) continue
+    m.kills += f.kills
+    m.hurt = Math.min(f.max - 1, f.max - f.hp)
+    if (f.fate !== 'home') {
+      m.scars++
+      note(c, `${m.name} was dragged up the ramp by the collar`, 'bad')
+    }
+    learn(c, m, 10 + f.kills * 4)
+  }
+  if (o) note(c, o.done ? 'She’s off the dock, with a hole in the hull' : 'The dockers got you to the ship. Not many of them got anywhere else', o.done ? 'good' : 'bad')
+  c.story.queue.push({ id: 'landed', region: 'andes' })
+  return c.notes.slice(from)
+}
+export const strike = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'strike', region: 'atlantica', threat: 1, weeks: 1, supplies: 0, intel: 0, turned: false })
+// What you stayed behind for.
+function keepExtra(c: Campaign, op: Op, r: Region, extra: Extra, n: number, won: boolean) {
+  const near = places[op.region].near.map((v) => region(c, v))
+  switch (extra) {
+    case 'orderbook': c.intel += 10; note(c, 'The order book’s aboard. It’s a strange read', 'good'); break
+    case 'records': c.intel += 12; note(c, 'The medical records are aboard', 'good'); break
+    case 'ledger':
+      c.tipped = c.week + 1
+      for (const v of c.ops) v.scouted = true
+      note(c, 'With the ledger, we know what’s waiting on every job this week and next', 'good')
+      break
+    case 'minds': {
+      const before = c.minds
+      c.minds += n
+      c.lattice = clamp(c.lattice - n * 1.5)
+      note(c, `${n === 1 ? 'One mind came' : n + ' minds came'} out with us. The Lattice can’t see so well without them`, 'good')
+      for (let i = Math.floor(before / 2); i < Math.floor(c.minds / 2); i++) {
+        const name = stranger(c, 'Synth')
+        if (name) note(c, `We found one of them a body. ${name} wants to fight`, 'good')
+      }
+      break
+    }
+    case 'sled': c.supplies += 45; note(c, 'We’ve got one of their sleds, and everything on it', 'good'); break
+    case 'alive': {
+      if (op.governor) c.captured.push(op.governor)
+      const t = studiable(c).find((v) => v.id === c.studying) ?? studiable(c)[0]
+      if (t) {
+        c.known.push(t.id)
+        if (c.studying === t.id) (c.studying = ''), (c.progress = 0)
+      } else c.intel += 40
+      note(c, `${governors.find((g) => g.id === op.governor)?.name ?? 'The governor'} is in the hold, and talking${t ? `. ${t.name} is ours` : ''}`, 'good')
+      break
+    }
+    case 'air':
+      if (!won) break
+      for (const v of [r, ...near]) v.unrest = clamp(v.unrest + 8)
+      note(c, 'We said the rest of it. People are writing it on walls', 'good', op.region)
+      break
+    case 'informer':
+      if (!r.cell) break
+      r.cell.secrecy = Math.min(10, r.cell.secrecy + 3)
+      r.cell.loyalty = Math.min(10, r.cell.loyalty + 1)
+      note(c, `The one who talked won’t talk again. The cell in ${nameOf(r.id)} knew them`, 'good', op.region)
+      break
+    case 'officer':
+      c.intel += 15
+      c.signature = clamp(c.signature - 10)
+      note(c, 'Their officer is in the brig, and knows the patrol routes', 'good')
+  }
+}
 // What a job changes, down there and up here.
 export function settleJob(c: Campaign, op: Op, o: Outcome) {
+  if (op.kind === 'strike') return settleStrike(c, o)
   const from = c.notes.length, r = region(c, op.region), won = o.done && o.fighters.some((f) => f.fate === 'home'), here = nameOf(op.region)
   c.jobs++
+  if (op.kind !== 'boarding') c.tally.jobs++
+  if (won && (op.kind === 'sabotage' || op.kind === 'prison')) c.tally[op.kind]++
   c.ops = c.ops.filter((v) => v.id !== op.id)
   const home = o.fighters.filter((f) => f.fate === 'home').map((f) => f.name)
   for (const f of o.fighters) {
@@ -256,6 +374,11 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
   c.habits.range += o.tally.shots
   for (const name of o.freed) {
     const back = c.taken.find((t) => t.member.name === name)
+    if (!back && !c.crew.some((m) => m.name === name)) {
+      c.pool = c.pool.filter((m) => m.name !== name)
+      c.crew.push(newMember(c, name))
+      note(c, `${name} isn’t going anywhere but with us`, 'good')
+    }
     if (!back) continue
     c.taken = c.taken.filter((t) => t !== back)
     c.crew.push(back.member)
@@ -309,8 +432,16 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
     case 'hijack':
       if (!won) break
       lose(r, 'tower')
-      r.unrest = clamp(r.unrest + 20)
-      for (const n of places[op.region].near) region(c, n).unrest = clamp(region(c, n).unrest + 6)
+      {
+        const say = op.message === 'truth' && !truth(c) ? 'anger' : op.message ?? 'anger', near = places[op.region].near.map((n) => region(c, n))
+        r.unrest = clamp(r.unrest + { anger: 20, call: 8, truth: 14 }[say])
+        for (const n of near) n.unrest = clamp(n.unrest + { anger: 6, call: 0, truth: 10 }[say])
+        if (say === 'truth') c.lattice = clamp(c.lattice - 2)
+        if (say === 'call') {
+          for (const v of [r, ...near]) if (v.cell) v.cell.strength = Math.min(10, v.cell.strength + 1)
+          stranger(c)
+        }
+      }
       note(c, `Everybody in ${here} heard it, and so did next door`, 'good', op.region)
       break
     case 'defence':
@@ -335,10 +466,32 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
       c.rising = 0
       break
   }
+  const extra = extraOf(c, op)
+  if (extra && o.extra) keepExtra(c, op, r, extra, o.extra, won)
+  if (op.twist === 'civilians' && (o.loud || o.tally.blasts)) {
+    const cost = o.tally.blasts ? 12 : 4
+    r.unrest = clamp(r.unrest - cost)
+    note(c, o.tally.blasts ? `There were people in the way in ${here}. We’ve stopped counting. Unrest −${cost}` : `People got hurt in ${here}, running from it. Unrest −${cost}`, 'bad', op.region)
+  }
+  if (o.talked) {
+    c.intel += 8
+    note(c, `${o.talked}’s old friend went home, and left us a map. +8 intel`, 'good')
+  }
+  const sorry = c.crew.find((m) => m.name === o.shot)
+  if (sorry) {
+    sorry.shaken = Math.max(sorry.shaken, 2)
+    note(c, `${sorry.name} knew one of the guards. They were at school together`, 'bad')
+  }
+  if (op.story) {
+    if (won) c.story.done.push(op.story), c.story.queue.push({ id: op.story + '-done', region: op.region })
+    else c.story.again = c.week + 2
+  }
+  if (c.tally.jobs === 2 && op.kind !== 'boarding') c.story.queue.push({ id: 'memo', region: op.region })
   if (!won && op.kind !== 'defence' && op.kind !== 'boarding' && op.kind !== 'core') {
     r.grip = clamp(r.grip + 4)
     note(c, `${here} got away from us`, 'bad', op.region)
   }
+  nextBeat(c)
   check(c)
   return c.notes.slice(from)
 }
@@ -351,10 +504,26 @@ function crush(c: Campaign, r: Region) {
   r.grip = clamp(r.grip + 8)
   note(c, `The cell in ${nameOf(r.id)} is gone${leader ? `, and ${leader} with it` : ''}`, 'bad', r.id)
 }
-function stranger(c: { seed: number; crew: Member[]; pool: Member[]; dead: { name: string }[]; taken: { member: Member }[]; regions: Region[] }) {
+// The next bit of story, when there's one due. It waits a while if you turn it down or make a mess of it.
+export function nextBeat(c: Campaign) {
+  const b = beats.find((v) => !c.story.done.includes(v.id))
+  if (!b || c.ops.some((o) => o.story) || c.week < c.story.again || c.rising || !b.when(c)) return
+  const could = c.regions.filter((r) => !free(r) && (!b.needs || r.has.includes(b.needs)) && !c.ops.some((o) => o.region === r.id && (o.kind === 'defence' || o.kind === 'core')))
+  const r = could.sort((x, y) => threatOf(c, x) - threatOf(c, y) || Number(!!y.cell) - Number(!!x.cell))[0]
+  if (!r) return
+  c.ops = c.ops.filter((o) => o.region !== r.id)
+  const inside = c.taken.slice(0, 2).map((t) => t.member.name), known = [...c.crew, ...c.dead].some((m) => m.name === 'Baek') || inside.includes('Baek')
+  c.ops.unshift({ id: c.nextOp++, kind: b.kind, region: r.id, threat: Math.min(b.most, threatOf(c, r)), weeks: 4, turned: rand(c) < 0.5, captives: b.id === 'ward' ? [...(known ? [] : ['Baek']), ...inside] : undefined, supplies: 40, intel: 15, story: b.id })
+  if (!c.story.offered.includes(b.id)) c.story.offered.push(b.id), c.story.queue.push({ id: b.id + '-offer', region: r.id })
+  c.story.again = 0
+}
+function stranger(c: { seed: number; crew: Member[]; pool: Member[]; dead: { name: string }[]; taken: { member: Member }[]; regions: Region[] }, from?: string) {
   const used = new Set([...c.crew, ...c.pool, ...c.dead, ...c.taken.map((t) => t.member)].map((m) => m.name).concat(c.regions.flatMap((r) => (r.cell?.leader ? [r.cell.leader] : []))))
-  const left = people.filter((p) => !used.has(p.name))
-  if (left.length) c.pool.push(newMember(c, pick(c, left).name))
+  const left = people.filter((p) => !used.has(p.name) && (!from || p.from === from))
+  if (!left.length) return
+  const m = newMember(c, pick(c, left).name)
+  c.pool.push(m)
+  return m.name
 }
 function restock(c: Parameters<typeof stranger>[0]) {
   c.pool = c.pool.slice(-2)
@@ -366,6 +535,14 @@ function restock(c: Parameters<typeof stranger>[0]) {
 }
 
 export const threatOf = (c: { week: number; easy: number }, r: Region) => clamp(Math.round(r.garrison * 0.75 + c.week / 9 - (r.cell && r.cell.strength > 5 ? 1 : 0) - c.easy), 1, 5)
+// Most jobs have something odd about them. Harrow reads the post, so while Harrow's about they often know you're coming.
+function oddity(c: Campaign, kind: Kind, threat: number): Twist | undefined {
+  if (c.week < 2 || rand(c) > 0.7) return
+  const list: Twist[] = ['night', 'inspection', 'civilians', 'storm', 'friend']
+  if (threat > 1) list.push('dogs')
+  if (alive(c, 'harrow')) list.push('knew', 'knew')
+  return pick(c, kind === 'convoy' ? list.filter((v) => v !== 'civilians') : list)
+}
 function freshOps(c: Campaign) {
   const want = 2 + level(c, 'comms')
   for (let n = 0; n < 40 && c.ops.filter((o) => o.kind !== 'defence').length < want; n++) {
@@ -380,16 +557,17 @@ function freshOps(c: Campaign) {
     const threat = threatOf(c, r)
     if (threat > (c.week < 3 ? 1 : c.week < 6 ? 2 : 5) + (n > 25 ? 1 : 0)) continue
     const held = kind === 'prison' ? c.taken.slice(0, 2).map((t) => t.member.name) : []
-    c.ops.push({ id: c.nextOp++, kind, region: r.id, threat, weeks: kind === 'assassination' ? 3 : 2, turned: rand(c) < 0.5, governor: kind === 'assassination' ? r.governor : undefined, captives: held,
-      supplies: { heist: 55, convoy: 40, sabotage: 20, prison: 15, hijack: 10, assassination: 25, defence: 0, boarding: 0, core: 0 }[kind] + threat * 5, intel: { heist: 5, convoy: 5, sabotage: 8, prison: 12, hijack: 8, assassination: 20, defence: 0, boarding: 0, core: 0 }[kind] })
+    c.ops.push({ twist: oddity(c, kind, threat), id: c.nextOp++, kind, region: r.id, threat, weeks: kind === 'assassination' ? 3 : 2, turned: rand(c) < 0.5, governor: kind === 'assassination' ? r.governor : undefined, captives: held,
+      supplies: { heist: 55, convoy: 40, sabotage: 20, prison: 15, hijack: 10, assassination: 25, defence: 0, boarding: 0, core: 0, strike: 0 }[kind] + threat * 5, intel: { heist: 5, convoy: 5, sabotage: 8, prison: 12, hijack: 8, assassination: 20, defence: 0, boarding: 0, core: 0, strike: 0 }[kind] })
   }
   // If they're holding somebody of yours, you hear about it.
   const inside = c.taken.slice(0, 2).map((t) => t.member.name), known = c.ops.find((o) => o.kind === 'prison')
-  if (known) known.captives = inside
+  if (known) known.captives = [...(known.captives?.includes('Baek') && !inside.includes('Baek') && known.story ? ['Baek'] : []), ...inside]
   else if (inside.length) {
     const r = c.regions.find((v) => v.has.includes('prison') && !c.ops.some((o) => o.region === v.id))
     if (r) c.ops.push({ id: c.nextOp++, kind: 'prison', region: r.id, threat: threatOf(c, r), weeks: 3, turned: rand(c) < 0.5, captives: inside, supplies: 15, intel: 10 })
   }
+  if (c.week <= c.tipped) for (const o of c.ops) o.scouted = true
 }
 
 // ---- Trouble at home ----
@@ -403,11 +581,19 @@ export const dilemmas: Record<string, Dilemma> = {
   fuel: { title: 'Leaking coolant', from: 'ship', text: () => 'The coolant line’s gone again. We can vent it, and everybody will see. Or we can patch it with what we’ve got.', choices: [['Vent it', '+15 signature'], ['Patch it', '−25 supplies']] },
   rival: { title: 'The other lot', from: 'cell', text: (w) => `A rival group in ${w} is burning farms and calling it freedom. They have guns and nobody likes them.`, choices: [['Take them in', '+2 strength, −8 unrest'], ['Run them off', '+8 unrest, −1 strength']] },
   song: { title: 'The song', from: 'cell', text: (w) => `There’s a song about you in ${w}. It’s rude, it’s catchy, and it has the ship’s name in it.`, choices: [['Let them sing', '+10 unrest, +8 signature'], ['Ask them to stop', '−1 loyalty']] },
+  // These only come back because of something you did.
+  caught: { title: 'The messengers', from: 'later', text: (w) => `Two of the kids who carry messages in ${w} have been picked up. The Concord will let them go for the names of six people in the cell. They’ve sent a school photograph, so you know they mean it.`, choices: [['Give them the names', '−3 strength, −3 secrecy. The kids go home'], ['We don’t trade', '−4 loyalty, +12 unrest. The kids don’t go home']] },
+  wrong: { title: 'The wrong one', from: 'later', text: (w) => `Somebody in ${w} is still talking to the Concord. So it wasn’t the one you dealt with.`, choices: [['Tell the family', '−2 loyalty, +2 secrecy'], ['Say nothing', '−3 secrecy, and somebody aboard is shaken']] },
 }
 function trouble(c: Campaign) {
+  const due = c.later.find((l) => l.week <= c.week)
+  if (due) {
+    c.later = c.later.filter((l) => l !== due)
+    if (region(c, due.region).cell) return void (c.dilemma = { id: due.id, region: due.region, who: pick(c, c.crew)?.name ?? '' })
+  }
   if (c.week < 3 || rand(c) > 0.45) return
   const at = cells(c), who = c.crew.filter((m) => !m.busy)
-  const could = Object.entries(dilemmas).filter(([id, d]) => !c.met.slice(-5).includes(id) && (d.from === 'cell' ? at.length : d.from === 'ship' ? who.length > 4 : true))
+  const could = Object.entries(dilemmas).filter(([id, d]) => d.from !== 'later' && !c.met.slice(-5).includes(id) && (d.from === 'cell' ? at.length : d.from === 'ship' ? who.length > 4 : true))
   if (!could.length) return
   const [id] = pick(c, could)
   c.met.push(id)
@@ -427,6 +613,11 @@ export function choose(c: Campaign, way: 0 | 1) {
   if (d.id === 'fuel') first ? (c.signature = clamp(c.signature + 15)) : (c.supplies = Math.max(0, c.supplies - 25))
   if (d.id === 'rival') first ? (add('strength', 2), stir(-8)) : (add('strength', -1), stir(8))
   if (d.id === 'song') first ? (stir(10), (c.signature = clamp(c.signature + 8))) : add('loyalty', -1)
+  // Some things come back.
+  if (d.id === 'boy' && !first) c.later.push({ id: 'caught', week: c.week + 5, region: d.region })
+  if (d.id === 'informer' && first) c.later.push({ id: 'wrong', week: c.week + 4, region: d.region })
+  if (d.id === 'caught') first ? (add('strength', -3), add('secrecy', -3)) : (add('loyalty', -4), stir(12))
+  if (d.id === 'wrong') first ? (add('loyalty', -2), add('secrecy', 2)) : (add('secrecy', -3), m && (m.shaken = Math.max(m.shaken, 3)))
   c.dilemma = undefined
 }
 
@@ -490,6 +681,7 @@ export function endWeek(c: Campaign) {
   c.week++
   restock(c)
   freshOps(c)
+  nextBeat(c)
   trouble(c)
   check(c)
 }
@@ -606,7 +798,9 @@ export const save = (c: Campaign) => JSON.stringify(c)
 export function load(text: string | null): Campaign | undefined {
   try {
     const c = JSON.parse(text ?? '') as Campaign
-    return c.version === 1 && Array.isArray(c.regions) && c.regions.length === Object.keys(places).length ? c : undefined
+    // A war from before there was a story joins it after the dock.
+    if ((c.version as number) === 1) Object.assign(c, { version: 2, opening: false, story: { queue: [], done: [], offered: [], again: 0 }, tally: { jobs: 0, sabotage: 0, prison: 0 }, minds: 0, captured: [], tipped: 0, later: [] })
+    return c.version === 2 && Array.isArray(c.regions) && c.regions.length === Object.keys(places).length ? c : undefined
   } catch {
     return undefined
   }
