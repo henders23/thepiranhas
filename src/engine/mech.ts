@@ -11,9 +11,9 @@ type Face = { at: number[]; normal: number[]; edge: number[]; decal?: number[] }
 export type Kind = 'paint' | 'trim' | 'steel' | 'dark' | 'rubber' | 'chrome' | 'glow' | 'cell' | 'hazard' | 'copper' | 'decal' | 'tread'
 // Colour, roughness, metal, how easily the paint chips, how deep the panel lines go, and how much it shines by itself.
 const stuff: Record<Kind, [number, number, number, number, number, number]> = {
-  paint: [0xb9b4a6, 0.5, 0.12, 1, 1, 0], trim: [0x2c4a6b, 0.48, 0.15, 1, 1, 0], steel: [0x6f7378, 0.42, 0.85, 0.35, 0.8, 0], dark: [0x25272b, 0.5, 0.75, 0.5, 0.55, 0],
+  paint: [0x9d998c, 0.5, 0.12, 1, 1, 0], trim: [0x2c4a6b, 0.48, 0.15, 1, 1, 0], steel: [0x6f7378, 0.42, 0.85, 0.35, 0.8, 0], dark: [0x25272b, 0.5, 0.75, 0.5, 0.55, 0],
   rubber: [0x121214, 0.86, 0, 0, 0, 0], chrome: [0xc9ced4, 0.16, 1, 0, 0, 0], glow: [0xff3a1c, 0.3, 0, 0, 0, 1], cell: [0x58e0c8, 0.2, 0, 0, 0, 0.62],
-  hazard: [0xd49a1a, 0.55, 0.1, 1, 0.3, 0], copper: [0xa8623a, 0.35, 0.95, 0, 0, 0], decal: [0xb9b4a6, 0.5, 0.12, 0.4, 0, 0], tread: [0x1d1d1f, 0.8, 0.3, 0, 0, 0],
+  hazard: [0xd49a1a, 0.55, 0.1, 1, 0.3, 0], copper: [0xa8623a, 0.35, 0.95, 0, 0, 0], decal: [0x9d998c, 0.5, 0.12, 0.4, 0, 0], tread: [0x1d1d1f, 0.8, 0.3, 0, 0, 0],
 }
 
 // ---- Cutting ----
@@ -125,7 +125,7 @@ function panelling() {
       cut(a, b, c, 3, 0.35), cut(a, b + d - 3, c, 3, 0.35), cut(a, b, 3, d, 0.35), cut(a + c - 3, b, 3, d, 0.35)
     }
   }
-  split(0, 0, n, n, 6)
+  split(0, 0, n, n, 5)
   const out = new Uint8Array(n * n * 4)
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const dx = (high[at(x - 1, y)] - high[at(x + 1, y)]) * 1.1, dy = (high[at(x, y - 1)] - high[at(x, y + 1)]) * 1.1, l = Math.hypot(dx, dy, 1), i = (y * n + x) * 4
@@ -225,7 +225,7 @@ export class Maker {
         q.set(f.normal[k], f.normal[k + 1], f.normal[k + 2]).transformDirection(m)
         this.at.push(p.x, p.y, p.z)
         this.normal.push(q.x, q.y, q.z)
-        this.uv.push(u * 1.25 + ou, v * 1.25 + ov)
+        this.uv.push(u * 0.85 + ou, v * 0.85 + ov)
         this.decal.push(...(f.decal ? f.decal.slice((k / 3) * 2, (k / 3) * 2 + 2) : [-1, -1]))
         this.color.push(c.r, c.g, c.b)
         this.surf.push(rough, metal, wear * (0.35 + 0.65 * f.edge[k / 3]), detail)
@@ -315,7 +315,7 @@ coat=mix(coat,vec3(.23,.225,.22),chip);
 float shut=1.-vMore.y;
 float filth=clamp(shut*.75+smoothstep(.48,.75,grit.r)*.42+smoothstep(.42,.0,vSite.y)*.38*grit.b,0.,1.)*(1.-vMore.x);
 coat*=mix(vec3(1.),vec3(.3,.26,.22),filth);
-coat*=1.-groove*.72;
+coat*=1.-groove*.58;
 coat*=.86+.28*fine;
 float link=vMore.z*smoothstep(.3,.42,abs(fract((vPlate.x+vPlate.y)*4.+roll)-.5));
 coat=mix(coat,vec3(.13,.125,.12),link);

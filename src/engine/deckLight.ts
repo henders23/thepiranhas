@@ -162,7 +162,7 @@ if(siteOn>0.){
   float gloss=pow(1.-clamp(roughnessFactor,0.,1.),2.)*max(0.,vOut.y);
   if(gloss>.02){
     vec3 lamp=texture2D(siteGlow,(vSite.xz+ray.xz*(.8/max(ray.y,.3))+${size}*.5+${margin}.)/(${size}+${margin * 2}.)).rgb;
-    reflectedLight.indirectSpecular+=lamp*lamp*${most}.*gloss*.55;
+    reflectedLight.indirectSpecular+=lamp*lamp*${most}.*gloss*.3;
   }
   // The lamps along here, on their way out.
   reflectedLight.indirectDiffuse+=vec3(1.,.78,.5)*diffuseColor.rgb*flare.z*smoothstep(flare.x-1.,flare.x,vSite.z)*(1.-smoothstep(flare.y,flare.y+1.,vSite.z))*(1.-smoothstep(1.4,2.8,above))*smoothstep(.1,.5,known.r);

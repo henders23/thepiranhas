@@ -84,15 +84,15 @@ void main(){
   float open=clamp(1.-shut*.052*2.2,0.,1.);
   vec3 lit=vec3(0.), ray=normalize(to);
   float end=length(to), top=1.7, start=ray.y<-.01?max(0.,(top-eye.y)/ray.y):end;
-  float long=max(0.,min(end,start+9.)-start);
-  if(long>0.) for(int i=0;i<6;i++){
-    vec3 p=eye+ray*(start+long*(float(i)+noise)/6.);
+  float span=max(0.,min(end,start+9.)-start);
+  if(span>0.) for(int i=0;i<6;i++){
+    vec3 p=eye+ray*(start+span*(float(i)+noise)/6.);
     vec3 g=texture2D(siteGlow,(p.xz+deckSize*.5+4.)/(deckSize+8.)).rgb;
     float seen=texture2D(siteSight,(p.xz+deckSize*.5+1.)/(deckSize+2.)).r;
     vec3 off=p-flashAt;
     lit+=(g*g*3.*seen+vec3(.012,.016,.022))*smoothstep(top,.2,p.y)+flashColor/(.35+dot(off,off)*1.6);
   }
-  gl_FragColor=vec4(lit*long/6.*.085*haze,open);
+  gl_FragColor=vec4(lit*span/6.*.036*haze,open);
 }`
 
 export class Finish {

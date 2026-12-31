@@ -90,12 +90,12 @@ export const holdFor = 7, airtime = 3, trucksLeave = 10
 
 // Who's on guard. The harder the region, the further down the list they get.
 const ladder: Role[][] = [
-  ['Operator', 'Operator', 'Marauder', 'Marauder'],
-  ['Operator', 'Marauder', 'Marauder', 'Sentinel'],
-  ['Marauder', 'Marauder', 'Sentinel', 'Gunner', 'Hunter'],
-  ['Marauder', 'Gunner', 'Bulwark', 'Warden', 'Hunter', 'Sentinel'],
-  ['Marauder', 'Gunner', 'Bulwark', 'Warden', 'Hunter', 'Titan'],
-  ['Gunner', 'Bulwark', 'Warden', 'Hunter', 'Marauder', 'Titan'],
+  ['Operator', 'Operator', 'Marauder', 'Picket'],
+  ['Operator', 'Marauder', 'Picket', 'Picket', 'Sentinel', 'Tick'],
+  ['Marauder', 'Picket', 'Picket', 'Sentinel', 'Gunner', 'Hunter', 'Tick'],
+  ['Marauder', 'Picket', 'Picket', 'Gunner', 'Bulwark', 'Warden', 'Hunter', 'Sentinel', 'Tick', 'Lancer', 'Mender', 'Rampart'],
+  ['Marauder', 'Picket', 'Picket', 'Gunner', 'Warden', 'Hunter', 'Tick', 'Lancer', 'Mender', 'Rampart', 'Titan'],
+  ['Picket', 'Picket', 'Gunner', 'Hunter', 'Tick', 'Lancer', 'Mender', 'Rampart', 'Titan'],
 ]
 const tier = (t: { threat: number }, up = 0) => ladder[Math.max(0, Math.min(ladder.length - 1, t.threat - 1 + up))]
 function recruitFoe(t: Tactical, pos: number, given: Partial<Unit> = {}, up = 0) {
@@ -106,6 +106,9 @@ function recruitFoe(t: Tactical, pos: number, given: Partial<Unit> = {}, up = 0)
   const a = t.adapted
   if (rand(t) < 0.16 * a.range) role = 'Bulwark'
   else if (rand(t) < 0.16 * a.quiet && t.twist !== 'storm') role = 'Sentinel'
+  // One or two of these make a fight interesting. Four make it a chore.
+  const most = { Mender: 1, Lancer: 1, Rampart: 2, Tick: 3, Titan: 2 }[role as string]
+  if (most && living(t, true).filter((v) => v.role === role).length >= most) role = 'Picket'
   const e = enemy(role, pos, given)
   if (a.blast > 1 && !machine(e)) e.max = e.hp = e.hp + 1
   return e
@@ -142,6 +145,8 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
     cleared: false,
     // Who's already had a go at each target this round.
     bites: {} as Record<number, number[]>,
+    // Ground a Colossus has marked, and the round its missiles get there.
+    strikes: [] as { pos: number; by: number; round: number }[],
     hush: mods.quiet,
     log: [] as string[],
     tally: { kills: 0, blasts: 0, knives: 0, shots: 0, swarm: 0 },
@@ -181,7 +186,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
       if (m.threat > 1) t.units.push(recruitFoe(t, freeNear(t, marks.L[0] ?? posts[0])))
     }
     if (m.threat > 1 || m.kind === 'core') for (const pos of marks.L) if (clearOf(pos) && !occupant(t, pos)) t.units.push(enemy('Captain', pos))
-    if (m.threat > 3) for (const pos of marks.T) t.units.push(enemy(m.threat > 4 ? 'Titan' : 'Gunner', pos))
+    if (m.threat > 3) marks.T.forEach((pos, i) => t.units.push(enemy(m.kind === 'core' && !i ? 'Colossus' : m.threat > 4 ? 'Titan' : 'Gunner', pos)))
     for (const e of t.units) if (e.hostile) {
       beat(t, e)
       // Nobody's looking at the landing when you land.
@@ -204,7 +209,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
 }
 // Every guard walks between two places, and looks where they're going.
 function beat(t: Tactical, e: Unit) {
-  if (e.role === 'Titan' || e.vip || e.leader) {
+  if (e.role === 'Titan' || e.role === 'Colossus' || e.role === 'Lancer' || e.vip || e.leader) {
     e.route = [e.pos]
     e.face = pick(t, sides) as [number, number]
     return
@@ -369,7 +374,9 @@ export function factors(t: Tactical, a: Unit, b: Unit): Factor[] {
   add('Flanked', flanked(t, a.pos, b.pos) ? 12 : 0)
   add('Higher ground', heightAt(t.field, a.pos) > heightAt(t.field, b.pos) ? 10 : 0)
   add('Hunkered down', b.guard ? -25 : 0)
-  add('Shield', b.role === 'Bulwark' && d > 2 && !b.suppressed && !swarm ? -30 : 0)
+  add('Linked', a.role === 'Picket' && a.hostile ? 5 * Math.min(3, living(t, true).filter((v) => v !== a && v.role === 'Picket' && distance(v.pos, a.pos) <= 5).length) : 0)
+  add('Behind a Rampart', b.role !== 'Rampart' && living(t, b.hostile).some((v) => v.role === 'Rampart' && !v.suppressed && distance(v.pos, b.pos) <= 2.3) ? -20 : 0)
+  add('Shield', (b.role === 'Bulwark' || b.role === 'Rampart') && d > 2 && !b.suppressed && !swarm ? -30 : 0)
   add('Pinned', a.suppressed ? -30 : 0)
   add('Officer', a.hostile && !a.leader && living(t, true).some((v) => v.leader && distance(v.pos, a.pos) <= 6) ? 10 : 0)
   return list
@@ -391,6 +398,7 @@ function hurt(t: Tactical, by: Unit | undefined, u: Unit, much: number) {
   u.hp -= dealt
   if (u.hp > 0) return dealt
   u.watch = 0
+  u.lock = -1
   u.suppressed = u.guard = false
   if (u.carrying >= 0) drop(t, u)
   if (u.hostile) {
@@ -418,6 +426,7 @@ const bite = (t: Tactical, a: Unit, b: Unit) => {
   t.tally.swarm = Math.max(t.tally.swarm, list.length)
 }
 function shoot(t: Tactical, a: Unit, b: Unit, reaction = false) {
+  if (a.role === 'Tick') return detonate(t, a, a.pos, false, `${a.name} goes off`, 4)
   const odds = Math.max(3, chance(t, a, b) - (reaction ? 10 : 0)), roll = rand(t) * 100, hit = roll < odds, melee = a.range === 1
   const graze = !hit && !melee && roll < odds + grazeBand(t, a), low = shelter(t, a.pos, b.pos), swarm = pack(t, a, b)
   const out = melee ? undefined : lineOf(t, a.pos, b.pos), full = damage(t, a, b)
@@ -437,7 +446,9 @@ function shoot(t: Tactical, a: Unit, b: Unit, reaction = false) {
   bite(t, a, b)
   t.log.push(`${a.name} ${melee ? 'goes for' : 'fires at'} ${b.name} · ${b.hp <= 0 ? 'down' : dealt ? (graze ? 'grazed −' : '−') + dealt : 'missed'}${swarm ? ' · swarm ×' + (swarm + 1) : ''}`)
   if (!a.hostile && !a.unseen) t.tally.shots++
-  if (tank(t, b.pos, dealt)) detonate(t, a, tank(t, b.pos, dealt)!, false)
+  if (b.role === 'Tick' && !b.hp) detonate(t, a, b.pos, false, `${b.name} goes off`, 4)
+  const near = tank(t, b.pos, dealt)
+  if (near !== undefined) detonate(t, a, near, false)
 }
 // A round that hits somebody standing against a fuel tank sometimes finds the tank.
 const tank = (t: Tactical, p: number, dealt: number) => (dealt > 3 ? t.field.tanks.find((q) => beside(p, q) && rand(t) < 0.25) : undefined)
@@ -450,12 +461,12 @@ function wreck(t: Tactical, p: number) {
   t.field.broken.push(p)
 }
 export const blastTiles = (p: number, radius: number) => fieldCells.filter((q) => distance(p, q) <= radius)
-function detonate(t: Tactical, by: Unit, at: number, thrown: boolean) {
+function detonate(t: Tactical, by: Unit, at: number, thrown: boolean, what = '', force = 5) {
   const queue = [at], done = new Set<number>()
   for (const p of queue) {
     if (done.has(p)) continue
     done.add(p)
-    const own = thrown && p === at, power = own ? 4 + t.mods.blast : 5, radius = 1.5
+    const first = p === at, own = thrown && first, tick = !first && t.units.some((u) => u.role === 'Tick' && u.pos === p && !u.hp), power = own && !what ? 4 + t.mods.blast : first ? force : tick ? 4 : 5, radius = 1.5
     const victims: number[] = [], down: number[] = []
     for (const q of blastTiles(p, radius)) {
       if (t.field.tanks.includes(q) && q !== p) queue.push(q)
@@ -464,11 +475,14 @@ function detonate(t: Tactical, by: Unit, at: number, thrown: boolean) {
       hurt(t, by, u, power)
       bite(t, by, u)
       victims.push(t.units.indexOf(u))
-      if (!u.hp) down.push(t.units.indexOf(u))
+      if (!u.hp) {
+        down.push(t.units.indexOf(u))
+        if (u.role === 'Tick') queue.push(q)
+      }
     }
     for (const q of blastTiles(p, radius)) if (!fixed(t, q)) wreck(t, q)
     t.cues.push({ kind: 'blast', actor: t.units.indexOf(by), from: by.pos, to: p, grenade: own, victims, down })
-    t.log.push(own ? `${by.name}’s satchel goes off · ${victims.length} caught` : 'A fuel tank goes up')
+    t.log.push(first && what ? what : tick ? 'Another Tick goes off' : own ? `${by.name}’s satchel goes off · ${victims.length} caught` : 'A fuel tank goes up')
   }
 }
 
@@ -578,8 +592,8 @@ export function act(t: Tactical, u: Unit, o: Order) {
     case 'knife': {
       u.ap--
       u.unseen = false
-      const quiet = !e!.alert, much = quiet ? Math.max(u.knife * 2, e!.role === 'Titan' ? 6 : 12) : u.knife + pack(t, u, e!)
-      const dealt = hurt(t, u, e!, e!.role === 'Titan' ? Math.min(much, 6) : much)
+      const quiet = !e!.alert, much = quiet ? Math.max(u.knife * 2, e!.armour > 1 ? 6 : 12) : u.knife + pack(t, u, e!)
+      const dealt = hurt(t, u, e!, e!.armour > 1 ? Math.min(much, 6) : much)
       t.cues.push({ kind: 'fire', attack: 'melee', actor: t.units.indexOf(u), from: u.pos, to: e!.pos, target: o.at, hit: true, down: e!.hp <= 0, struck: 'body', dealt })
       bite(t, u, e!)
       if (quiet && !e!.hp) t.tally.knives++
@@ -591,6 +605,7 @@ export function act(t: Tactical, u: Unit, o: Order) {
       u.ap = 0
       e!.suppressed = true
       e!.watch = 0
+      e!.lock = -1
       bite(t, u, e!)
       t.cues.push({ kind: 'fire', attack: 'suppress', actor: t.units.indexOf(u), from: u.pos, to: e!.pos, target: o.at, hit: false, down: false, struck: 'wide', dealt: 0 })
       t.log.push(`${u.name} pins ${e!.name} down`)
@@ -612,7 +627,7 @@ export function act(t: Tactical, u: Unit, o: Order) {
     case 'hack':
       u.ap = 0
       u.uses--
-      Object.assign(e!, { hostile: false, turned: t.round, alert: true, ap: 0, watch: 0, suppressed: false, unseen: false, name: 'Our ' + e!.name })
+      Object.assign(e!, { hostile: false, turned: t.round, alert: true, ap: 0, watch: 0, lock: -1, suppressed: false, unseen: false, name: 'Our ' + e!.name })
       t.cues.push({ kind: 'heal', actor: t.units.indexOf(u), target: o.at, label: 'Hacked' })
       t.log.push(`${u.name} turns a machine. It’s ours now`)
       break
@@ -753,6 +768,9 @@ function fight(t: Tactical, e: Unit) {
   if (!squad.length) return
   // They point somebody out, and then they want to go home.
   if (e.vip || (e.mole && t.round > e.arrived + 2)) return flee(t, e)
+  if (e.role === 'Mender' && mend(t, e)) return
+  if (e.role === 'Lancer' && lance(t, e)) return
+  if (e.role === 'Colossus') mark(t, e, squad)
   const cost = approach(t, squad.map((u) => u.pos))
   if (e.range === 1) {
     if (!e.suppressed) {
@@ -764,9 +782,55 @@ function fight(t: Tactical, e: Unit) {
     if (march(t, e, routes.get(stance(t, e, routes, cost))!)) return
   }
   if (e.hp <= 0) return
-  const mark = bestMark(t, e)
-  if (mark) shoot(t, e, mark)
+  const at = bestMark(t, e)
+  if (at && e.role === 'Lancer') aimAt(t, e, at)
+  else if (at) shoot(t, e, at)
   else if (e.role === 'Warden') e.watch = 1
+}
+// ---- What the machines do that people don't ----
+// It takes a turn to charge. Whoever it's after can see the light on them, and has that long to do something about it.
+function aimAt(t: Tactical, e: Unit, u: Unit) {
+  e.lock = t.units.indexOf(u)
+  t.log.push(`${e.name} is charging. It’s looking at ${u.name}`)
+}
+function lance(t: Tactical, e: Unit) {
+  const u = t.units[e.lock]
+  e.lock = -1
+  if (!u || u.hp <= 0 || !chance(t, e, u)) return false
+  shoot(t, e, u)
+  return true
+}
+const mendable = (t: Tactical, e: Unit) => t.units.filter((v) => v !== e && v.pos !== e.pos && v.hostile && machine(v) && present(v) && (v.hp > 0 ? v.max - v.hp > 1 : e.uses > 0 && v.role !== 'Tick' && v.role !== 'Colossus' && !occupant(t, v.pos)))
+function mend(t: Tactical, e: Unit) {
+  if (e.suppressed) return false
+  const worst = mendable(t, e).sort((a, b) => distance(e.pos, a.pos) - distance(e.pos, b.pos) || a.hp - b.hp)[0]
+  if (!worst) return false
+  const cost = approach(t, [worst.pos]), routes = paths(t, e)
+  const to = [...routes.keys()].filter((p) => p !== worst.pos).sort((a, b) => (cost.get(a) ?? 99) - (cost.get(b) ?? 99))[0]
+  if (march(t, e, routes.get(to)!) || e.hp <= 0) return true
+  if (distance(e.pos, worst.pos) > 1.5) return true
+  const wreck = !worst.hp
+  if (wreck) e.uses--
+  Object.assign(worst, { hp: wreck ? Math.ceil(worst.max / 2) : Math.min(worst.max, worst.hp + 4), alert: true })
+  t.cues.push({ kind: 'heal', actor: t.units.indexOf(e), target: t.units.indexOf(worst), label: wreck ? 'Back up' : 'Mended' })
+  t.log.push(wreck ? `${e.name} puts a new mind in ${worst.name}. It gets up` : `${e.name} mends ${worst.name}`)
+  return true
+}
+// Some ground's marked one turn, and hit the next. It goes for wherever there are most of you.
+function mark(t: Tactical, e: Unit, squad: Unit[]) {
+  const by = t.units.indexOf(e)
+  if (e.suppressed || t.strikes.some((s) => s.by === by) || (t.round + by) % 2) return
+  const seen = squad.filter((u) => distance(e.pos, u.pos) > 2.6 && distance(e.pos, u.pos) < 15 && visible(t, e.pos, u.pos))
+  const at = seen.map((u) => [squad.filter((v) => distance(u.pos, v.pos) <= 1.5).length, u.pos] as const).sort((a, b) => b[0] - a[0])[0]?.[1]
+  if (at === undefined) return
+  t.strikes.push({ pos: at, by, round: t.round + 1 })
+  t.log.push(`${e.name} has marked the ground. Missiles next turn. Get off it`)
+}
+function strikes(t: Tactical) {
+  const due = t.strikes.filter((s) => s.round <= t.round)
+  t.strikes = t.strikes.filter((s) => s.round > t.round && t.units[s.by].hp > 0)
+  // Take the thing down before they launch, and they don't.
+  for (const s of due) if (t.units[s.by].hp > 0) detonate(t, t.units[s.by], s.pos, true, 'The missiles land', 4)
 }
 function flee(t: Tactical, e: Unit) {
   if (e.suppressed) return void t.log.push(`${e.name} is pinned down`)
@@ -818,6 +882,8 @@ function reserves(t: Tactical) {
 export function endTurn(t: Tactical) {
   if (t.over) return
   const quiet = !t.alarm, from = t.log.length
+  strikes(t)
+  settle(t)
   for (const e of living(t, true)) {
     if (t.over || e.hp <= 0) continue
     e.watch = 0

@@ -73,6 +73,8 @@ export class BattleView {
   private dots = new T.InstancedMesh(new T.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, toneMapped: false, depthWrite: false }), 60)
   private cursor = new T.Mesh(new T.RingGeometry(0.4, 0.47, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, toneMapped: false, depthWrite: false }))
   private pins = new T.Group()
+  // The light a Lancer keeps on whoever it's charging for.
+  private beams = [0, 1].map(() => new T.Mesh(new T.BoxGeometry(0.022, 0.022, 1).translate(0, 0, 0.5), new T.MeshBasicMaterial({ color: new T.Color(0xc45cff).multiplyScalar(2.4), transparent: true, blending: T.AdditiveBlending, depthWrite: false })))
   private actors: Actor[] = []
   private track = sequence([])
   private start = 0
@@ -112,7 +114,7 @@ export class BattleView {
     this.dots.count = 0
     this.dots.renderOrder = this.cursor.renderOrder = 3
     this.cursor.visible = false
-    scene.add(new T.HemisphereLight(0xd5dde2, 0x3a332c, 0.62), key, cool, back, this.lamp, this.around, this.set, this.people, this.stains, this.shots, this.blast, this.way, this.reach, this.watch, this.danger, this.dots, this.cursor, this.pins)
+    scene.add(new T.HemisphereLight(0xd5dde2, 0x3a332c, 0.62), key, cool, back, this.lamp, this.around, this.set, this.people, this.stains, this.shots, this.blast, this.way, this.reach, this.watch, this.danger, this.dots, this.cursor, this.pins, ...this.beams)
     this.tune()
     loadKit(false)
     onKit(() => this.t && !this.gone && this.refresh(true))
@@ -296,6 +298,8 @@ export class BattleView {
     })
     this.blast.paint(t, this.track, time)
     this.shots.visible = false
+    let beams = 0
+    for (const b of this.beams) b.visible = false
     const poses = t.units.map((_, i) => pose(t, i, this.track, time))
     poses.forEach((p, i) => {
       const u = t.units[i], actor = this.actors[i]
@@ -332,6 +336,16 @@ export class BattleView {
       holder.position.set(0, 0, 0)
       actor.group.updateMatrixWorld(true)
       if (p.fall > 0) model.land?.(base.y, p.fall)
+      const after = u.lock >= 0 && u.hp > 0 && !this.busy && muzzle ? this.actors[u.lock] : undefined, beam = this.beams[beams]
+      if (after?.group.visible && beam) {
+        beams++
+        beam.visible = true
+        ;(muzzle as T.Object3D).getWorldPosition(beam.position)
+        const to = after.group.position.clone().setY(after.group.position.y + 0.95)
+        beam.lookAt(to)
+        beam.scale.set(1, 1, beam.position.distanceTo(to))
+        ;(beam.material as T.MeshBasicMaterial).opacity = 0.5 + 0.3 * Math.sin(now / 70)
+      }
       if (clip?.cue.kind === 'fire' && clip.cue.actor === i && muzzle) {
         this.shots.visible = true
         this.shots.paint(clip.cue, (time - clip.start) / clip.length, u.hostile, (muzzle as T.Object3D).getWorldPosition(new T.Vector3()), gunId(u), t.field, flesh(t.units[clip.cue.target]?.body))

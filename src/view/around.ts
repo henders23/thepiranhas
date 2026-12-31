@@ -60,7 +60,7 @@ float wet=smoothstep(.55,.62,broad);
 // Poured slabs, unless it's a field.
 vec2 slab=abs(fract(vSite.xz/3.)-.5);
 float seam=smoothstep(.485,.495,max(slab.x,slab.y))*(1.-siteWild);
-diffuseColor.rgb*=(.5+.9*fine)*(1.-.4*wet)*(1.-.55*seam)*(1.-.5*smoothstep(.03,.0,crack));`)
+diffuseColor.rgb*=(.5+.9*fine)*(1.-.4*wet)*(1.-.55*seam)*(1.-.22*smoothstep(.02,.0,crack)*siteWild);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(.92,.12,wet*(1.-siteWild*.6));')
     }
     mat.customProgramCacheKey = () => 'around'
