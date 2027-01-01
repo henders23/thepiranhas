@@ -107,7 +107,8 @@ export class Finish {
   constructor(private renderer: T.WebGLRenderer, private bloom: Bloom, samples: number) {
     this.clear.needsUpdate = true
     this.view = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples, depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType) })
-    this.print = pass(`uniform sampler2D view, near, far, thin; uniform vec2 px; uniform float exposure; varying vec2 vUv;
+    this.print = pass(`uniform sampler2D view, near, far, thin; uniform vec2 px, dot1; uniform float exposure, soften; varying vec2 vUv;
+float luma(vec2 o){ float l=dot(texture2D(view,vUv+o*dot1).rgb,vec3(.3,.59,.11)); return l/(1.+l); }
 vec3 developed(vec3 c){
   const mat3 A=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777);
   const mat3 B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
@@ -116,6 +117,16 @@ vec3 developed(vec3 c){
 }
 void main(){
   vec4 c=texture2D(view,vUv);
+  // With no multisampling, run along each edge and blur it that way. Costs a slow machine far less.
+  if(soften>0.){
+    float nw=luma(vec2(-1.,1.)), ne=luma(vec2(1.,1.)), sw=luma(vec2(-1.,-1.)), se=luma(vec2(1.,-1.)), m=luma(vec2(0.));
+    float least=min(m,min(min(nw,ne),min(sw,se))), most=max(m,max(max(nw,ne),max(sw,se)));
+    if(most-least>max(.02,most*.11)){
+      vec2 way=vec2((sw+se)-(nw+ne),(ne+se)-(nw+sw))*vec2(1.,-1.);
+      way=clamp(way/(min(abs(way.x),abs(way.y))+max((nw+ne+sw+se)*.03,.008)),-6.,6.)*dot1;
+      c=.5*(texture2D(view,vUv+way*(-1./6.))+texture2D(view,vUv+way/6.));
+    }
+  }
   // Four soft looks at the half-size picture take the speckle out of it.
   vec4 a0=texture2D(thin,vUv+px*vec2(-1.5,-.5)), a1=texture2D(thin,vUv+px*vec2(.5,-1.5)), a2=texture2D(thin,vUv+px*vec2(1.5,.5)), a3=texture2D(thin,vUv+px*vec2(-.5,1.5));
   vec4 veil=(a0+a1+a2+a3)*.25;
@@ -137,7 +148,7 @@ void main(){
   k+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;
   float solid=max(c.a,min(1.,max(bleed.r,max(bleed.g,bleed.b))));
   gl_FragColor=vec4(k*solid,solid);
-}`, { view: { value: this.view.texture }, thin: { value: null }, px: { value: new T.Vector2() }, near: bloom.near, far: bloom.far, exposure: { value: 1 } })
+}`, { view: { value: this.view.texture }, thin: { value: null }, px: { value: new T.Vector2() }, near: bloom.near, far: bloom.far, exposure: { value: 1 }, soften: { value: 0 }, dot1: { value: new T.Vector2() } })
   }
   edges(samples: number) {
     if (this.view.samples === samples) return
@@ -168,6 +179,8 @@ void main(){
       this.print.uniforms.px.value.set(1 / w, 1 / h)
     }
     this.print.uniforms.thin.value = this.airy ? this.thin.texture : this.clear
+    this.print.uniforms.soften.value = view.samples ? 0 : 1
+    this.print.uniforms.dot1.value.set(1 / width, 1 / height)
     this.print.uniforms.exposure.value = r.toneMappingExposure
     this.bloom.show(this.print, null)
     r.toneMapping = tone

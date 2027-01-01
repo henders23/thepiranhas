@@ -532,7 +532,7 @@ export const nearFriend = (t: Tactical, u: Unit) => living(t, true).filter((e) =
 export const nearHeld = (t: Tactical, u: Unit) => t.units.filter((v) => v.held && beside(u.pos, v.pos))
 export const nearFallen = (t: Tactical, u: Unit) => t.units.filter((v) => v !== u && !v.hostile && !v.hp && present(v) && (v.bleeding || v.stable) && distance(u.pos, v.pos) <= 1.5)
 export const patchable = (t: Tactical, u: Unit) => t.units.filter((v) => !v.hostile && present(v) && !v.held && !v.prize && !machine(v) && distance(u.pos, v.pos) <= 1.5 && (v.hp > 0 ? v.hp < v.max : v.bleeding > 0 || v.stable))
-export const hackable = (t: Tactical, u: Unit) => living(t, true).filter((e) => (e.body === 'drone' || (e.body === 'walker' && t.mods.keys > 0)) && distance(u.pos, e.pos) <= hackRange && visible(t, u.pos, e.pos))
+export const hackable = (t: Tactical, u: Unit) => living(t, true).filter((e) => (e.body === 'drone' || (e.body === 'walker' && e.role !== 'Colossus' && t.mods.keys > 0)) && distance(u.pos, e.pos) <= hackRange && visible(t, u.pos, e.pos))
 export const targets = (t: Tactical, u: Unit) => living(t, true).filter((e) => chance(t, u, e) > 0)
 
 // Why an order can't be given, or nothing if it can.

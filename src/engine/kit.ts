@@ -64,7 +64,7 @@ export function loadKit(light: boolean) {
           if (!(o instanceof T.Mesh)) return
           if (!material) {
             material = painted(o.material as T.MeshStandardMaterial)
-            for (const map of [material.map, material.metalnessMap, material.normalMap]) if (map) map.anisotropy = light ? 2 : 8
+            for (const map of [material.map, material.metalnessMap, material.normalMap]) if (map) map.anisotropy = light ? 2 : 4
           }
           // Packed coordinates come with their own scale. Unpack them once, here.
           const g = o.geometry as T.BufferGeometry
@@ -126,6 +126,8 @@ export class Dressing extends T.Group {
         mesh.frustumCulled = false
         mesh.castShadow = shape.shades
         mesh.receiveShadow = true
+        // Floors go down after what's standing on them, so nothing's painted twice.
+        if (!shape.shades) mesh.renderOrder = 1
         this.meshes.set(name, mesh)
         this.add(mesh)
       }

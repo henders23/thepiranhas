@@ -65,6 +65,8 @@ diffuseColor.rgb*=(.5+.9*fine)*(1.-.4*wet)*(1.-.55*seam)*(1.-.22*smoothstep(.02,
     }
     mat.customProgramCacheKey = () => 'around'
     this.ground = new T.Mesh(new T.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), mat)
+    // Last of all, since most of it's behind something.
+    this.ground.renderOrder = 2
     this.ground.receiveShadow = true
     this.add(this.ground)
   }

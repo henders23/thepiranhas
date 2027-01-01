@@ -5,9 +5,9 @@ export const steps: Step[] = [
   { name: 'high', sharp: 1.75, samples: 4, shadow: 3072, shadowEvery: 1, air: true, idleEvery: 1 },
   { name: 'medium', sharp: 1.25, samples: 4, shadow: 2048, shadowEvery: 1, air: true, idleEvery: 1 },
   { name: 'medium', sharp: 1, samples: 2, shadow: 2048, shadowEvery: 2, air: true, idleEvery: 1 },
-  { name: 'low', sharp: 1, samples: 2, shadow: 1024, shadowEvery: 2, air: false, idleEvery: 2 },
-  { name: 'low', sharp: 0.8, samples: 2, shadow: 1024, shadowEvery: 3, air: false, idleEvery: 2 },
-  { name: 'low', sharp: 0.62, samples: 0, shadow: 1024, shadowEvery: 3, air: false, idleEvery: 2 },
+  { name: 'low', sharp: 0.9, samples: 0, shadow: 1024, shadowEvery: 2, air: false, idleEvery: 2 },
+  { name: 'low', sharp: 0.75, samples: 0, shadow: 1024, shadowEvery: 3, air: false, idleEvery: 2 },
+  { name: 'low', sharp: 0.6, samples: 0, shadow: 1024, shadowEvery: 3, air: false, idleEvery: 2 },
 ]
 export type Choice = 'auto' | Step['name']
 const store = typeof localStorage === 'undefined' ? undefined : localStorage, key = 'piranhas.graphics'
