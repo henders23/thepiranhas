@@ -103,6 +103,6 @@ const guns = { saboteur: 0, ghost: 1, gunner: 3, slicer: 2, medic: 2 } as const
 // Whose recoil, sound and muzzle flash a gun has, by its place in the weapon table. −1 has no hands.
 export function gunId(u: Unit) {
   if (!u.hostile && !u.turned) return guns[u.trade]
-  return u.body !== 'human' ? -1 : u.role === 'Gunner' ? 3 : u.role === 'Warden' ? 1 : 0
+  return u.body !== 'human' ? -1 : u.role === 'Gunner' ? 3 : u.role === 'Warden' ? 1 : u.role === 'Captain' ? 2 : 0
 }
 export const rigId = gunId

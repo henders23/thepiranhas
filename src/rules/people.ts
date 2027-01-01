@@ -11,13 +11,6 @@ export const trades: Record<Trade, { name: string; does: string; gun: 'rifle' | 
   medic: { name: 'Medic', does: 'Heals, and gets the dying back on their feet', gun: 'pulse', coat: 0xd39a2c, hp: 8, aim: 66, power: 3, speed: 5, range: 11, knife: 4, ability: 'patch', uses: 3, cost: 50 },
 }
 export const tradeList = Object.keys(trades) as Trade[]
-// One body for each people, in a different coat for each trade.
-export const bodies: Record<Origin, { body: string; height: number; paint: number[] }> = {
-  Human: { body: 'raider', height: 1, paint: [0.975, 0.13, 0.22] },
-  Krell: { body: 'veyri', height: 1.05, paint: [0.77, 0.13, 0.2] },
-  Synth: { body: 'ax4', height: 1.04, paint: [0.125, 0.07, 0.4] },
-}
-
 export type Person = { name: string; from: Origin; trade: Trade; was: string; says: string }
 const p = (name: string, from: Origin, trade: Trade, was: string, says: string): Person => ({ name, from, trade, was, says })
 export const people: Person[] = [
