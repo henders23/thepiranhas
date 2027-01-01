@@ -889,6 +889,18 @@ export function fightOf(c: Campaign, seen = false): Fight {
   const { kind, warned } = c.patrol!, dark = Object.values(c.rooms).some((r) => r.dark)
   return engage({ kind, seed: (c.seed ^ (c.week * 7919)) | 0, threat: clamp(Math.floor(c.week / 10) - c.easy, 0, 2), reactor: power[c.rooms.reactor.level], rooms: c.rooms, dark, hull: c.hull, gap: kind === 'picket' || !seen ? (warned && kind !== 'picket' ? 3 : 2) : 1, hands: handsOf(c), pointGuns: c.known.includes('point'), echo: c.known.includes('echo') })
 }
+// A ship fight on its own, with no war round it: the ship and crew as they'd be about when this one turns up.
+export function practice(kind: Hunter, seed = Date.now() | 0): Fight {
+  const c = begin(seed), on = (id: RoomId, n: 1 | 2) => (c.rooms[id] = { level: n, on: true })
+  c.week = { picket: 4, hunter: 7, cutter: 11, cruiser: 15 }[kind]
+  on('reactor', 2)
+  on('stealth', 1)
+  on('workshop', 1)
+  if (kind !== 'picket') c.known.push('echo')
+  for (const m of c.crew.slice(0, 3)) m.rank = 2
+  c.patrol = { kind }
+  return fightOf(c)
+}
 // What's left of everybody afterwards.
 export function settleFight(c: Campaign, f: Fight) {
   const from = c.notes.length, posts = stationList.map((s: Station) => f.crew[s])

@@ -10,7 +10,7 @@ import { ShipView } from '../view/ship.ts'
 import { el } from './dom.ts'
 import { FightScreen } from './fight.ts'
 import { MissionScreen } from './mission.ts'
-import { hunters, type Fight } from '../rules/fight.ts'
+import { hunters, type Fight, type Hunter } from '../rules/fight.ts'
 
 const slot = 'piranhas.war'
 type Tab = 'planet' | 'ship' | 'crew' | 'lab'
@@ -84,7 +84,33 @@ export class Game {
     music('title')
     const old = C.load(store.get(slot))
     this.hud.innerHTML = `<main class="title"><h1>The<br>Piranhas</h1><p>The Concord runs the planet. You have five people, a stolen ship and a hole in the hull.</p>
-      <nav>${old && !old.ending ? `<button class="main" data-go="continue">Continue <small>Week ${old.week}</small></button>` : ''}<button class="${old && !old.ending ? '' : 'main'}" data-go="new">New war</button><button data-go="help">How it works</button></nav></main>`
+      <nav>${old && !old.ending ? `<button class="main" data-go="continue">Continue <small>Week ${old.week}</small></button>` : ''}<button class="${old && !old.ending ? '' : 'main'}" data-go="new">New war</button><button data-go="trial">Try a ship fight</button><button data-go="help">How it works</button></nav></main>`
+  }
+  // One ship fight, and nothing in it touches the war you've got going.
+  private trials() {
+    const tips: Record<Hunter, string> = { picket: 'You’re the one doing the chasing. It’s over quickly.', hunter: 'One ship that’s faster than you are. Start here.', cutter: 'Marines, and a hunter beside them. Harder.', cruiser: 'You can’t win this one. Get away from it.' }
+    this.open(`<h2>Try a ship fight</h2><p>It won’t touch your war.</p><div class="choices">${(['hunter', 'picket', 'cutter', 'cruiser'] as Hunter[]).map((k) => `<button data-go="try" data-id="${k}"><b>${hunters[k].name}</b><span>${tips[k]}</span></button>`).join('')}</div>`)
+  }
+  private trial(kind: Hunter) {
+    this.close()
+    this.fight?.close()
+    this.ship?.pause()
+    this.tags.innerHTML = this.hud.innerHTML = ''
+    this.root.dataset.screen = 'fight'
+    this.fight = new FightScreen(C.practice(kind, (Math.random() * 2 ** 31) | 0), (f) => this.trialOver(f.kind, f), () => this.open(`<h2>${kind === 'picket' ? 'Let it go?' : 'Run for it?'}</h2><p>In a war, ${kind === 'picket' ? 'it’d tell everybody where you are' : 'that costs hull and supplies'}. Here it only ends the fight.</p><footer><button class="main" data-go="try-over" data-id="${kind}">${kind === 'picket' ? 'Let it go' : 'Run'}</button><button data-go="shut">Keep at it</button></footer>`), () => this.help())
+    this.root.append(this.fight.root)
+  }
+  private trialOver(kind: Hunter, f?: Fight) {
+    this.fight?.close()
+    this.fight = undefined
+    this.title()
+    const [title, text] = !f ? ['You called it off', kind === 'picket' ? 'It’s telling everybody now.' : 'You got out, and left some of the ship behind.'] : {
+      away: ['You lost them', 'They’re still out there, looking at the wrong piece of wreckage.'],
+      crippled: ['You took it apart', 'It’s one more bit of rubbish in the ring.'],
+      boarded: ['They’re aboard', 'In a war, you’d be fighting them in your own corridors now.'],
+      reported: ['They told everybody', 'In a war, something bigger would be on its way.'],
+    }[f.over!]
+    this.open(`<h2>${title}</h2><p>${text}</p>${f ? `<dl class="facts"><dt>Rounds</dt><dd>${f.round - 1}</dd><dt>Hull left</dt><dd>${f.hull}</dd><dt>Hits taken</dt><dd>${f.tally.hits}</dd><dt>Joint attacks</dt><dd>${f.tally.swarm}</dd></dl>` : ''}<footer><button class="main" data-go="try" data-id="${kind}">Go again</button><button data-go="trial">Try another ship</button><button data-go="shut">Back to the title</button></footer>`)
   }
   private newWar() {
     this.open(`<h2>New war</h2><p>You can lose this. When you do, start again and be louder somewhere else.</p>
@@ -369,6 +395,9 @@ export class Game {
       case 'continue': this.c = C.load(store.get(slot)); return this.c ? this.show('planet') : this.title()
       case 'new': return this.newWar()
       case 'begin': this.close(); this.c = C.begin((Math.random() * 2 ** 31) | 0, Number(id)); this.region = 'cairns'; return this.show('planet')
+      case 'trial': return this.trials()
+      case 'try': return this.trial(id as Hunter)
+      case 'try-over': this.close(); return this.trialOver(id as Hunter)
       case 'help': return this.help()
       case 'close': {
         this.close()
