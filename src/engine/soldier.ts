@@ -10,6 +10,7 @@ import { bone, collapse, legPose, reloadCycle, smooth, weapons } from './soldier
 import type { Unit } from '../rules/tactics.ts'
 import { beam, crawler, hammer, kitFor, screen, turret } from './outfits.ts'
 import { robot, robotFor } from './robots.ts'
+import { bodyOf, loadBody } from './sculpt.ts'
 
 // Skinned characters driven by the same poses as the block figures in
 // miniatures.ts. The block figures stand in until a model has loaded, and in
@@ -52,7 +53,8 @@ export const onModels = (fn: () => void) => listeners.add(fn)
 const byHand = (weapon: string) => weapon === 'blade' || weapon === 'hammer'
 const mechanical = (u: Unit) => (u.body === 'drone' || u.body === 'walker' ? robotFor[u.role] : undefined)
 function files(u: Unit) {
-  if (mechanical(u)) return []
+  const machine = mechanical(u)
+  if (machine) return ['robot/' + machine]
   const kit = kitOf(u)
   const list = kit.body ? [kit.body] : []
   if (kit.weapon && !byHand(kit.weapon)) list.push(kit.weapon)
@@ -60,6 +62,10 @@ function files(u: Unit) {
 }
 function load(path: string) {
   if (!waiting.has(path)) {
+    if (path.includes('robot/')) {
+      waiting.set(path, loadBody(path.split('/').pop()!).catch(() => void waiting.delete(path)))
+      return waiting.get(path)!
+    }
     loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     const url = 'soldiers/' + path + '.glb'
     waiting.set(path, loader
@@ -86,13 +92,14 @@ function load(path: string) {
   return waiting.get(path)!
 }
 const hurt = 'raider'
+const arrived = (f: string) => (f.includes('robot/') ? !!bodyOf(f.split('/').pop()!) : models.has(f))
 // Ask for every model a scene needs. Returns true once they are all here.
 export function muster(units: Unit[], light: boolean, rescue = false) {
   if (typeof document === 'undefined') return false
-  const missing = [...new Set([...units.flatMap(files), ...(rescue ? [hurt] : [])])].map((f) => (light ? 'light/' : '') + f).filter((f) => !models.has(f))
+  const missing = [...new Set([...units.flatMap(files), ...(rescue ? [hurt] : [])])].map((f) => (light ? 'light/' : '') + f).filter((f) => !arrived(f))
   if (!missing.length) return true
   Promise.all(missing.map(load)).then(() => {
-    if (missing.every((f) => models.has(f))) for (const fn of listeners) fn()
+    if (missing.every(arrived)) for (const fn of listeners) fn()
   })
   return false
 }
@@ -768,7 +775,7 @@ export function casualty(light: boolean) {
 
 export function soldier(u: Unit, light: boolean) {
   const kind = mechanical(u)
-  if (kind) return robot(kind, () => !u.hostile, { fill, outline })
+  if (kind) return robot(kind, () => !u.hostile, { fill, outline }, thin)
   const folder = light ? 'light/' : ''
   if (!files(u).every((f) => models.has(folder + f))) return
   const kit = kitOf(u)

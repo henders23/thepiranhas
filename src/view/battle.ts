@@ -14,6 +14,7 @@ import { bodyScale } from '../engine/soldierMotion.ts'
 import { dress } from './dress.ts'
 import { workshop } from './light.ts'
 import { Around } from './around.ts'
+import { fullSize } from '../engine/sculpt.ts'
 import { Quality, type Choice } from './quality.ts'
 
 const larger = 2.3
@@ -123,6 +124,7 @@ export class BattleView {
   // Take up whatever the quality's set to.
   private tune() {
     const { step } = this.quality, { shadow } = this.key
+    fullSize(step.name === 'high')
     this.finish.edges(step.samples)
     this.finish.airy = step.air
     if (shadow.mapSize.x !== step.shadow) {

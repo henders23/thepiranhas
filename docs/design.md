@@ -47,7 +47,7 @@ Trades: Saboteur (satchels), Ghost (harder to notice, can vanish), Gunner (pins 
 
 ## The machines
 
-Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`, and the models are built in code in `src/engine/robots.ts` with the parts in `src/engine/mech.ts`. Each carries its mind in a lit jar. The Picket, Longarm, Rampart and Walker are shaped like people and share one set of bones, cut to each one's size.
+Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`, how they move is in `src/engine/robots.ts`. Their bodies are made in Blender by `scripts/robots`, and `src/engine/sculpt.ts` loads them. Each carries its mind in a lit jar. The Picket, Longarm, Rampart and Walker are shaped like people and share one set of bones, cut to each one's size.
 
 | Machine | What it does |
 | --- | --- |
@@ -60,6 +60,12 @@ Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`,
 | Mender | Mends machines, and gets one wreck back up. Drop it first |
 | Walker | Armour stops 2 from every hit |
 | Colossus | The core's guard. Marks ground, and missiles land there a turn later |
+
+**Changing a robot's body.** The shapes are in `scripts/robots/people.py` and `machines.py`. With `pip install bpy pillow`, and a font as `font.ttf` in a work folder:
+
+1. `node --experimental-transform-types scripts/robots/poses.mjs <work>/poses.json`
+2. `python scripts/robots/build.py <work> picket --look` takes a quick picture. Without `--look` it paints and bakes, which takes a minute or two.
+3. `node scripts/robots/thin.mjs <work>` packs it into `public/robots`.
 
 **Graphics.** `src/view/quality.ts` has the steps from high to low. On auto it watches how long frames take and moves between them. No step changes a shader, so nothing stalls mid-fight.
 
