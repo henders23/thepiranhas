@@ -11,6 +11,12 @@ export const profiles = {
   Bulwark: { name: 'Shield', body: 'human', hp: 7, aim: 54, power: 2, speed: 5, range: 8, coat: 0x34506e, note: '−30 aim from the front. Get round it, or swarm it.' },
   Hunter: { name: 'Hound', body: 'drone', hp: 4, aim: 90, power: 4, speed: 8, range: 1, coat: 0, note: 'Runs you down and bites. A Slicer can take it over.' },
   Sentinel: { name: 'Eye', body: 'drone', hp: 4, aim: 60, power: 2, speed: 7, range: 10, coat: 0, note: 'Flies, and sees further than people do.' },
+  Tick: { name: 'Tick', body: 'drone', hp: 2, aim: 90, power: 4, speed: 6, range: 1, coat: 0, note: 'Runs up to you and goes off. Goes off when it’s shot, too, so pick your moment. A quiet knife switches it off.' },
+  Picket: { name: 'Picket', body: 'walker', hp: 5, aim: 52, power: 3, speed: 5, range: 12, coat: 0, note: 'They share one set of eyes: +5 aim for each other Picket within 5 tiles. Split them up.' },
+  Longarm: { name: 'Longarm', body: 'walker', hp: 6, aim: 95, power: 7, speed: 3, range: 20, coat: 0, note: 'Picks somebody, takes a turn to charge, then hardly ever misses. Get out of its sight, or pin it, and it has to start again.' },
+  Rampart: { name: 'Rampart', body: 'walker', hp: 9, aim: 52, power: 3, speed: 4, range: 9, coat: 0, note: '−30 aim from the front, and −20 on anybody within 2 tiles of it. Armour stops 1.' },
+  Mender: { name: 'Mender', body: 'drone', hp: 5, aim: 80, power: 2, speed: 5, range: 1, coat: 0, note: 'Mends other machines, and gets one wreck back on its feet. Drop it first.' },
+  Colossus: { name: 'Colossus', body: 'walker', hp: 22, aim: 62, power: 5, speed: 3, range: 14, coat: 0, note: 'Armour stops 2. Every other turn it marks some ground, and a turn later the missiles land there. Explosives ignore the armour.' },
   Titan: { name: 'Walker', body: 'walker', hp: 14, aim: 58, power: 5, speed: 4, range: 12, coat: 0x34506e, note: 'Armour stops 2 from every hit. Explosives ignore it.' },
 } as const satisfies Record<string, { name: string; body: Body; hp: number; aim: number; power: number; speed: number; range: number; coat: number; note: string }>
 export type Role = keyof typeof profiles
@@ -42,6 +48,8 @@ export type Unit = {
   leader: boolean
   // Shots held back for whoever moves.
   watch: number
+  // Who a Longarm's charging up for. −1 for nobody.
+  lock: number
   // Head down behind whatever there is.
   guard: boolean
   suppressed: boolean
@@ -80,13 +88,14 @@ export type Unit = {
 }
 const blank: Omit<Unit, 'pos'> = {
   crew: '', name: '', hostile: false, body: 'human', from: 'Human', trade: 'slicer', role: 'Fighter', coat: 0, hp: 5, max: 5, ap: 2, aim: 60, power: 3, knife: 4, speed: 5, range: 12,
-  armour: 0, uses: 0, trait: '', leader: false, watch: 0, guard: false, suppressed: false, unseen: false, alert: false, face: [0, 1], route: [], leg: 0, bleeding: 0, stable: false, carrying: -1,
+  armour: 0, uses: 0, trait: '', leader: false, watch: 0, lock: -1, guard: false, suppressed: false, unseen: false, alert: false, face: [0, 1], route: [], leg: 0, bleeding: 0, stable: false, carrying: -1,
   carried: false, gone: false, left: false, held: false, inbound: false, arrived: -1, turned: 0, vip: false, kills: 0, acted: false, yielded: false, freed: false, prize: false, mole: false, friend: '', load: 0,
 }
 export const unit = (pos: number, given: Partial<Unit>): Unit => ({ ...blank, face: [0, 1], route: [], pos, ...given })
+const plate: Partial<Record<Role, number>> = { Titan: 2, Colossus: 2, Rampart: 1 }
 export function enemy(role: Role, pos: number, given: Partial<Unit> = {}): Unit {
   const { name, body, hp, aim, power, speed, range, coat } = profiles[role]
-  return unit(pos, { name, hostile: true, body, role, max: hp, hp, aim, power, speed, range, coat, leader: role === 'Captain', armour: role === 'Titan' ? 2 : 0, ...given })
+  return unit(pos, { name, hostile: true, body, role, max: hp, hp, aim, power, speed, range, coat, leader: role === 'Captain', armour: plate[role] ?? 0, uses: role === 'Mender' ? 1 : 0, ...given })
 }
 export const machine = (u: Unit) => u.body === 'drone' || u.body === 'walker'
 

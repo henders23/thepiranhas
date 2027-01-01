@@ -23,7 +23,7 @@ export class MissionScreen {
     this.root.innerHTML = `
       <canvas></canvas><div class="heads"></div><div class="words"></div>
       <header class="mission-top"><div class="goal"></div><div class="state"></div>
-        <div class="mission-menu"><button data-do="turn-left" aria-label="Turn left">${icon('left')}</button><button data-do="turn-right" aria-label="Turn right">${icon('right')}</button><button data-do="help">Help</button></div></header>
+        <div class="mission-menu"><button data-do="turn-left" aria-label="Turn left">${icon('left')}</button><button data-do="turn-right" aria-label="Turn right">${icon('right')}</button><button data-do="graphics" aria-label="Graphics quality"></button><button data-do="help">Help</button></div></header>
       <div class="target" hidden></div><div class="squad"></div>
       <div class="orders"><div class="tip" role="status"></div><div class="bar"></div></div>
       <button class="end-turn"><b>End turn</b><span></span></button><div class="banner" hidden></div><div class="wait"><b>Dropping in</b></div>`
@@ -31,6 +31,11 @@ export class MissionScreen {
     this.view.onCue = (cue, stage) => this.cue(cue, stage)
     this.view.onFrame = () => this.place()
     this.listen()
+    this.picture()
+  }
+  private picture() {
+    const c = this.view.quality.choice
+    this.q('[data-do="graphics"]').textContent = 'Graphics: ' + c
   }
   begin() {
     this.view.show(this.t)
@@ -167,7 +172,7 @@ export class MissionScreen {
       if (u.trade === 'saboteur') list.push({ id: 'blast', name: 'Satchel', tip: 'Goes through armour and cover. Everybody hears it' + left, key: '3', no: u.ap < 1 ? 'No actions left' : u.uses < 1 ? 'No satchels left' : undefined, on: this.mode === 'blast', run: () => this.enter('blast', []) })
       if (u.trade === 'ghost') plain({ do: 'slip' }, 'Vanish', 'Nobody can see them until next turn' + left, '3')
       if (u.trade === 'gunner') aimed('suppress', 'Pin down', 'They can’t move, and they aim worse', '3', 'Nobody in sight')
-      if (u.trade === 'slicer') aimed('hack', 'Slice', (t.mods.keys ? 'Take over any machine' : 'Take over a hound or an eye') + left, '3', 'No machine in reach')
+      if (u.trade === 'slicer') aimed('hack', 'Slice', (t.mods.keys ? 'Take over any machine' : 'Take over a small machine') + left, '3', 'No machine in reach')
       if (u.trade === 'medic') aimed('patch', 'Patch up', 'Heals, and gets the dying on their feet' + left, '3', 'Nobody hurt next to you')
       else if (nearFallen(t, u).some((v) => v.bleeding > 0)) aimed('patch', 'Stop the bleeding', 'They’ll live, but they’ll need carrying', '4', 'Nobody in reach', true)
     }
@@ -281,13 +286,13 @@ export class MissionScreen {
   }
   private ground() {
     const { t, u } = this
-    if (this.locked || this.closed || !u || u.hostile) return this.view.overlay({})
+    if (this.locked || this.closed || !u || u.hostile) return this.view.overlay({ danger: new Set(t.strikes.flatMap((s) => blastTiles(s.pos, 1.5))) })
     const reach = u.ap > 0 && this.mode === 'move' && !u.suppressed ? paths(t, u) : undefined, near = reach?.get(this.over)
-    const danger = this.mode === 'blast' && this.over >= 0 && distance(u.pos, this.over) <= throwRange && visible(t, u.pos, this.over) ? new Set(blastTiles(this.over, 1.5)) : undefined
+    const danger = this.mode === 'blast' && this.over >= 0 && distance(u.pos, this.over) <= throwRange && visible(t, u.pos, this.over) ? blastTiles(this.over, 1.5) : [], marked = t.strikes.flatMap((s) => blastTiles(s.pos, 1.5))
     const todo = t.units.filter((v) => v.held).map((v) => v.pos).concat(t.airing ? [] : t.spots.filter((s) => !s.done && !(t.kind === 'convoy' && t.cleared)).map((s) => s.pos))
     this.view.overlay({
       reach: this.mode === 'blast' ? new Set(fieldCells.filter((p) => distance(u.pos, p) <= throwRange && !t.walls.includes(p) && visible(t, u.pos, p))) : reach && new Set([u.pos, ...reach.keys()]),
-      watch: watched(t, u), danger, path: near?.length ? near : undefined, exits: noWayOut(t) ? [] : t.exits, marks: todo,
+      watch: watched(t, u), danger: new Set([...danger, ...marked]), path: near?.length ? near : undefined, exits: noWayOut(t) ? [] : t.exits, marks: todo,
       bonus: t.finds.filter((f) => f.by < 0).map((f) => f.pos).concat(t.units.filter((v) => (v.mole || v.friend || (v.prize && !v.vip)) && v.hostile && v.hp > 0 && present(v) && spotted(t, v.pos) && !(v.friend && v.alert)).map((v) => v.pos)),
       at: this.aim >= 0 ? t.units[this.aim].pos : this.over,
     })
@@ -313,7 +318,7 @@ export class MissionScreen {
       h.className = `head${u.hostile ? ' foe' : ''}${i === this.aim ? ' aimed' : ''}`
       h.dataset.show = String(present(u) && !u.carried && (!down || (!u.hostile && (u.bleeding > 0 || u.stable))) && (!u.hostile || spotted(t, u.pos)))
       const swarm = u.hostile && u.hp ? (t.bites[i] ?? []).length : 0
-      h.innerHTML = down ? `<b>${u.bleeding ? `Dying · ${u.bleeding}` : u.prize ? 'Tied up' : 'Out cold'}</b>` : `${swarm ? `<u>×${swarm + 1}</u>` : ''}${u.watch ? '<i>watching</i>' : u.suppressed ? '<i>pinned</i>' : u.guard ? '<i>hunkered</i>' : u.unseen ? '<i>unseen</i>' : u.friend && u.hostile && !u.alert ? `<i>knows ${u.friend}</i>` : u.mole ? '<i>informer</i>' : u.vip || u.leader ? `<i>${u.vip ? 'target' : 'officer'}</i>` : ''}<span>${Array.from({ length: Math.min(u.max, 20) }, (_, k) => `<s class="${k < u.hp ? '' : 'off'}"></s>`).join('')}</span>`
+      h.innerHTML = down ? `<b>${u.bleeding ? `Dying · ${u.bleeding}` : u.prize ? 'Tied up' : 'Out cold'}</b>` : `${swarm ? `<u>×${swarm + 1}</u>` : ''}${u.lock >= 0 ? '<i>charging</i>' : t.units.some((e) => e.hostile && e.hp > 0 && e.lock === i) ? '<i class="marked">in its sights</i>' : u.watch ? '<i>watching</i>' : u.suppressed ? '<i>pinned</i>' : u.guard ? '<i>hunkered</i>' : u.unseen ? '<i>unseen</i>' : u.friend && u.hostile && !u.alert ? `<i>knows ${u.friend}</i>` : u.mole ? '<i>informer</i>' : u.vip || u.leader ? `<i>${u.vip ? 'target' : 'officer'}</i>` : ''}<span>${Array.from({ length: Math.min(u.max, 20) }, (_, k) => `<s class="${k < u.hp ? '' : 'off'}"></s>`).join('')}</span>`
     })
   }
   private place() {
@@ -414,6 +419,11 @@ export class MissionScreen {
       const what = b.dataset.do
       if (what === 'confirm') this.confirm()
       if (what === 'help') this.help()
+      if (what === 'graphics') {
+        const all = ['auto', 'high', 'medium', 'low'] as const
+        this.view.graphics(all[(all.indexOf(this.view.quality.choice) + 1) % all.length])
+        this.picture()
+      }
       if (what === 'turn-left') this.view.turn(Math.PI / 4)
       if (what === 'turn-right') this.view.turn(-Math.PI / 4)
     })

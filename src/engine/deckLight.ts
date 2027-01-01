@@ -157,6 +157,13 @@ if(siteOn>0.){
   reflectedLight.directDiffuse*=mix(.55,1.,open);
   // Lamps are at head height. Their light thins out above that, and lands on whatever faces it.
   reflectedLight.indirectDiffuse+=lent.rgb*lent.rgb*${most}.*diffuseColor.rgb*(1.-smoothstep(.7,2.6,above))*(dim>0.?.7:1.)*mix(1.,.8,near);
+  // And they show in anything wet or polished, a bit further on, the way they would in a floor.
+  vec3 ray=reflect(normalize(vSite-cameraPosition),normalize(vOut));
+  float gloss=pow(1.-clamp(roughnessFactor,0.,1.),2.)*max(0.,vOut.y);
+  if(gloss>.02){
+    vec3 lamp=texture2D(siteGlow,(vSite.xz+ray.xz*(.8/max(ray.y,.3))+${size}*.5+${margin}.)/(${size}+${margin * 2}.)).rgb;
+    reflectedLight.indirectSpecular+=lamp*lamp*${most}.*gloss*.3;
+  }
   // The lamps along here, on their way out.
   reflectedLight.indirectDiffuse+=vec3(1.,.78,.5)*diffuseColor.rgb*flare.z*smoothstep(flare.x-1.,flare.x,vSite.z)*(1.-smoothstep(flare.y,flare.y+1.,vSite.z))*(1.-smoothstep(1.4,2.8,above))*smoothstep(.1,.5,known.r);
   // Whoever's in the dark has a torch on: a beam the way they're looking, and a bit of spill round their boots.

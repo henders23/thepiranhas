@@ -13,6 +13,8 @@ import { fill, muster, onModels, outline, soldier } from '../engine/soldier.ts'
 import { bodyScale } from '../engine/soldierMotion.ts'
 import { dress } from './dress.ts'
 import { workshop } from './light.ts'
+import { Around } from './around.ts'
+import { Quality, type Choice } from './quality.ts'
 
 const larger = 2.3
 type Overlay = { reach?: Set<number>; watch?: Set<number>; danger?: Set<number>; path?: number[]; exits?: number[]; marks?: number[]; bonus?: number[]; at?: number }
@@ -54,6 +56,10 @@ export class BattleView {
   readonly lens = new T.PerspectiveCamera(30, 1, 0.5, 90)
   private finish: Finish
   private set = new Dressing()
+  private around = new Around()
+  readonly quality = new Quality()
+  private tick = 0
+  private shake = 0
   private people = new T.Group()
   private shots = new Gunfire()
   private blast = new BlastFX()
@@ -67,6 +73,8 @@ export class BattleView {
   private dots = new T.InstancedMesh(new T.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, toneMapped: false, depthWrite: false }), 60)
   private cursor = new T.Mesh(new T.RingGeometry(0.4, 0.47, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, toneMapped: false, depthWrite: false }))
   private pins = new T.Group()
+  // The light a Longarm keeps on whoever it's charging for.
+  private beams = [0, 1].map(() => new T.Mesh(new T.BoxGeometry(0.022, 0.022, 1).translate(0, 0, 0.5), new T.MeshBasicMaterial({ color: new T.Color(0xc45cff).multiplyScalar(2.4), transparent: true, blending: T.AdditiveBlending, depthWrite: false })))
   private actors: Actor[] = []
   private track = sequence([])
   private start = 0
@@ -85,18 +93,18 @@ export class BattleView {
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.toneMapping = T.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.4
+    this.renderer.toneMappingExposure = 1.42
+    this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = T.PCFShadowMap
-    this.finish = new Finish(this.renderer, new Bloom(this.renderer), 4)
+    this.finish = new Finish(this.renderer, new Bloom(this.renderer), this.quality.step.samples)
     const { scene, key } = this
     scene.background = new T.Color(0x07090c)
     scene.environment = workshop(this.renderer)
     scene.environmentIntensity = 0.42
     key.position.set(6, 10, -4)
     key.castShadow = true
-    key.shadow.mapSize.set(2048, 2048)
-    Object.assign(key.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 30 })
+    Object.assign(key.shadow.camera, { left: -13, right: 13, top: 11, bottom: -11, near: 1, far: 30 })
     key.shadow.normalBias = 0.017
     key.shadow.bias = -0.0002
     const cool = new T.DirectionalLight(0xb4cbe6, 1.7), back = new T.DirectionalLight(0xa4dcff, 1)
@@ -106,10 +114,27 @@ export class BattleView {
     this.dots.count = 0
     this.dots.renderOrder = this.cursor.renderOrder = 3
     this.cursor.visible = false
-    scene.add(new T.HemisphereLight(0xd5dde2, 0x3a332c, 0.62), key, cool, back, this.lamp, this.set, this.people, this.stains, this.shots, this.blast, this.way, this.reach, this.watch, this.danger, this.dots, this.cursor, this.pins)
+    scene.add(new T.HemisphereLight(0xd5dde2, 0x3a332c, 0.62), key, cool, back, this.lamp, this.around, this.set, this.people, this.stains, this.shots, this.blast, this.way, this.reach, this.watch, this.danger, this.dots, this.cursor, this.pins, ...this.beams)
+    this.tune()
     loadKit(false)
     onKit(() => this.t && !this.gone && this.refresh(true))
     onModels(() => this.t && !this.gone && this.refresh(true))
+  }
+  // Take up whatever the quality's set to.
+  private tune() {
+    const { step } = this.quality, { shadow } = this.key
+    this.finish.edges(step.samples)
+    this.finish.airy = step.air
+    if (shadow.mapSize.x !== step.shadow) {
+      shadow.mapSize.set(step.shadow, step.shadow)
+      shadow.map?.dispose()
+      shadow.map = null
+    }
+    this.renderer.shadowMap.needsUpdate = true
+  }
+  graphics(choice: Choice) {
+    this.quality.set(choice)
+    this.tune()
   }
   get ready() {
     return !!this.t && kitReady(false) && this.actors.length === this.t.units.length && this.actors.every((a) => a.model)
@@ -133,6 +158,7 @@ export class BattleView {
   stop() {
     this.running = false
     this.gone = true
+    this.finish.dispose()
     this.renderer.dispose()
   }
   // Pick up whatever the rules have just done, and play it.
@@ -164,6 +190,7 @@ export class BattleView {
       if (!(now - this.start < this.track.duration)) (this.start = now), (this.landed = -1)
       this.track = track
     }
+    this.around.show(t.field.look)
     if (kitReady(false)) dress(this.set, t, atOnce)
   }
   overlay(o: Overlay) {
@@ -195,7 +222,7 @@ export class BattleView {
     this.aim.turn += by
   }
   zoom(by: number) {
-    this.aim.far = T.MathUtils.clamp(this.aim.far * by, 10, 34)
+    this.aim.far = T.MathUtils.clamp(this.aim.far * by, 6.5, 32)
   }
   // By so much of the screen.
   pan(dx: number, dy: number) {
@@ -238,9 +265,14 @@ export class BattleView {
   private frame = (now: number) => {
     if (!this.running) return
     requestAnimationFrame(this.frame)
-    const t = this.t!, gap = Math.min(100, now - this.last || 16)
+    const t = this.t!, { step } = this.quality, moving = this.busy || (['x', 'z', 'turn', 'far'] as const).some((k) => Math.abs(this.eye[k] - this.aim[k]) > 0.002)
+    this.tick++
+    // Nobody's doing anything, so a slow machine can have a rest every other frame.
+    if (!moving && this.tick % step.idleEvery) return
+    const real = now - this.last || 16, gap = Math.min(100, real)
     this.last = now
-    const width = this.canvas.clientWidth, height = this.canvas.clientHeight, sharp = Math.min(devicePixelRatio, 1.6)
+    if (this.ready && (moving || step.idleEvery < 2) && this.quality.watch(real)) this.tune()
+    const width = this.canvas.clientWidth, height = this.canvas.clientHeight, sharp = Math.min(devicePixelRatio * Math.min(1, step.sharp), step.sharp)
     if (!width || !height) return
     if (this.canvas.width !== Math.floor(width * sharp) || this.canvas.height !== Math.floor(height * sharp)) {
       this.renderer.setPixelRatio(sharp)
@@ -250,9 +282,11 @@ export class BattleView {
     }
     const k = 1 - Math.exp(-gap / 130), e = this.eye, a = this.aim
     for (const key of ['x', 'z', 'turn', 'far'] as const) e[key] += (a[key] - e[key]) * k
-    const tilt = 0.93
+    // From a long way up it's a plan. Close to, you're nearly in it.
+    const near = T.MathUtils.clamp((21 - e.far) / 14.5, 0, 1), tilt = 0.93 - 0.4 * near * near * (3 - 2 * near), jolt = (this.shake *= Math.exp(-gap / 130))
     this.lens.position.set(e.x + Math.sin(e.turn) * Math.cos(tilt) * e.far, Math.sin(tilt) * e.far, e.z + Math.cos(e.turn) * Math.cos(tilt) * e.far)
-    this.lens.lookAt(e.x, 0.2, e.z)
+    if (jolt > 0.002) this.lens.position.add(new T.Vector3(Math.sin(now * 0.071), Math.sin(now * 0.093), Math.sin(now * 0.083)).multiplyScalar(jolt))
+    this.lens.lookAt(e.x, 0.2 + 0.35 * near, e.z)
     this.lens.updateMatrixWorld()
     this.people.visible = kitReady(false)
     ageSight(gap)
@@ -264,6 +298,8 @@ export class BattleView {
     })
     this.blast.paint(t, this.track, time)
     this.shots.visible = false
+    let beams = 0
+    for (const b of this.beams) b.visible = false
     const poses = t.units.map((_, i) => pose(t, i, this.track, time))
     poses.forEach((p, i) => {
       const u = t.units[i], actor = this.actors[i]
@@ -285,27 +321,31 @@ export class BattleView {
       actor.ring.visible = shown && p.fall < 0.2 && !u.held
       if (!shown) return
       if (u.held) Object.assign(p, { fall: 0, crouch: 0, stowed: true, alive: true })
-      p.stride /= larger
+      const model = actor.model!, { holder } = model, whole = 'whole' in model
+      if (!whole) p.stride /= larger
       const base = actor.group.position.set(p.x + Math.sin(p.angle) * p.lunge * 0.5, p.y, p.z + Math.cos(p.angle) * p.lunge * 0.5)
       actor.ring.position.set(base.x, base.y + 0.05, base.z)
       const chosen = t.units.indexOf(u) === t.selected && !u.hostile
       actor.ring.scale.setScalar(chosen ? 1.12 + 0.05 * Math.sin(now / 180) : u.watch ? 1.05 : 0.86)
       ;(actor.ring.material as T.MeshBasicMaterial).opacity = chosen ? 1 : 0.55
-      const model = actor.model!, { holder } = model
       const muzzle = model.animate(p as never, now * 0.003 + i * 2.3)
-      const s = bodyScale * larger, fall = Math.min(1, p.fall * 1.35)
+      const s = whole ? 1 : bodyScale * larger
       holder.scale.setScalar(s)
       holder.rotation.order = 'YXZ'
       holder.rotation.set(0, p.angle, 0)
       holder.position.set(0, 0, 0)
-      if (u.body === 'drone') {
-        holder.rotation.z = fall * 2.55
-        holder.rotation.x = fall * 0.275
-        const d = 0.43 * Math.sin(holder.rotation.z)
-        holder.position.set(d * Math.cos(p.angle), 0.43 * (1 - Math.cos(holder.rotation.z)) - 0.33 * fall ** 2, -d * Math.sin(p.angle))
-      }
       actor.group.updateMatrixWorld(true)
       if (p.fall > 0) model.land?.(base.y, p.fall)
+      const after = u.lock >= 0 && u.hp > 0 && !this.busy && muzzle ? this.actors[u.lock] : undefined, beam = this.beams[beams]
+      if (after?.group.visible && beam) {
+        beams++
+        beam.visible = true
+        ;(muzzle as T.Object3D).getWorldPosition(beam.position)
+        const to = after.group.position.clone().setY(after.group.position.y + 0.95)
+        beam.lookAt(to)
+        beam.scale.set(1, 1, beam.position.distanceTo(to))
+        ;(beam.material as T.MeshBasicMaterial).opacity = 0.5 + 0.3 * Math.sin(now / 70)
+      }
       if (clip?.cue.kind === 'fire' && clip.cue.actor === i && muzzle) {
         this.shots.visible = true
         this.shots.paint(clip.cue, (time - clip.start) / clip.length, u.hostile, (muzzle as T.Object3D).getWorldPosition(new T.Vector3()), gunId(u), t.field, flesh(t.units[clip.cue.target]?.body))
@@ -316,6 +356,11 @@ export class BattleView {
     this.lamp.intensity = flash?.power ?? 0
     if (flash?.power) this.lamp.position.copy(flash.at), this.lamp.color.setHex(flash.color)
     this.pins.children.forEach((pin) => ((pin.rotation.y = now / 700), (pin.position.y += Math.sin(now / 400) * 0.0016)))
+    // Whatever's just gone off lights up the dust as well as the walls.
+    this.finish.flash.at.copy(this.lamp.position)
+    this.finish.flash.color.copy(this.lamp.color).multiplyScalar(this.lamp.intensity * 0.035)
+    if (this.blast.flash.power > 40) this.shake = Math.max(this.shake, 0.14)
+    if (this.tick % step.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true
     this.finish.render(this.scene, this.lens)
     this.onFrame?.()
   }

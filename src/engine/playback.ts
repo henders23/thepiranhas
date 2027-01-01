@@ -198,7 +198,7 @@ export function pose(t: Tactical, index: number, track: Sequence, time: number) 
     if (walking) {
       const enter = smooth(now / ramp), exit = smooth((1 - now) / ramp)
       gait = Math.sin(2 * Math.PI * far / 2.5)
-      if (unit.body !== 'drone') {
+      {
         // The same beat all the way, with short steps at either end, so a boot on the floor stays put.
         stride = pace * line.length * now
         run = enter * exit
