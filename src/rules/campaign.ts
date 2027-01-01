@@ -2,6 +2,7 @@ import { people, person, traits, trades, type Trait } from './people.ts'
 import { noMods, rand, sites, type Extra, type Fighter, type Kind, type Mission, type Mods, type Outcome, type Twist } from './tactics.ts'
 import { ways, type Way } from './battlefield.ts'
 import { beats } from './story.ts'
+import { engage, stationList, stations, type Fight, type Hand, type Hunter, type Station } from './fight.ts'
 import { governors, places, type Facility } from './world.ts'
 
 // The war as a whole, a week at a time. Everything here is plain data, so a save is just the state written down.
@@ -16,7 +17,7 @@ export const stances: Record<Stance, [string, string]> = {
 export type Cell = { strength: number; secrecy: number; loyalty: number; stance: Stance; leader: string; weeks: number }
 export type Region = { id: string; grip: number; unrest: number; garrison: number; has: Facility[]; lost: [Facility, number][]; governor: string; cell?: Cell }
 export type Member = { name: string; rank: number; xp: number; trait: Trait; hurt: number; kills: number; jobs: number; scars: number; shaken: number; busy: string; bonds: Record<string, number> }
-export type Op = { id: number; kind: Kind; region: string; threat: number; weeks: number; supplies: number; intel: number; governor?: string; captives?: string[]; turned: boolean; twist?: Twist; scouted?: boolean; way?: Way; message?: Message; story?: string }
+export type Op = { id: number; kind: Kind; region: string; threat: number; weeks: number; supplies: number; intel: number; governor?: string; captives?: string[]; turned: boolean; twist?: Twist; scouted?: boolean; way?: Way; message?: Message; story?: string; clamps?: number; posts?: string[] }
 // What you say when you've got the console.
 export type Message = 'anger' | 'call' | 'truth'
 export const messages: Record<Message, [string, string]> = {
@@ -25,7 +26,8 @@ export const messages: Record<Message, [string, string]> = {
   truth: ['Tell them what the Lattice is', 'Unrest +14 here, +10 next door. Technicians walk out, and the Lattice drops 2'],
 }
 export type RoomId = 'workshop' | 'lab' | 'medbay' | 'training' | 'comms' | 'stealth' | 'hangar' | 'reactor'
-export type Room = { level: number; on: boolean }
+// A room that's hurt does nothing until it's mended. One that's dark does nothing until the week's out.
+export type Room = { level: number; on: boolean; hurt?: boolean; dark?: boolean }
 export type Note = { tone: 'good' | 'bad' | 'plain'; text: string; region?: string }
 export type Ending = 'free' | 'ship' | 'lattice' | 'spent'
 export type Campaign = ReturnType<typeof begin>
@@ -44,7 +46,7 @@ export const roomCost = [45, 80, 130]
 const power = [4, 7, 10, 14]
 
 // Everything you learn comes from somebody. In four of the five branches, the deeper end stays shut until you bring the
-// right thing home. More of them arrive with ship combat and the ending.
+// right thing home. The last two arrive with the ending and the missions before it.
 export type Branch = 'dock' | 'concord' | 'synth' | 'krell' | 'people'
 export const branches: Record<Branch, { name: string; from: string; key?: string; got?: string }> = {
   dock: { name: 'Dockyard', from: 'What a shipyard knows already' },
@@ -65,13 +67,16 @@ export const techs: Tech[] = [
   { id: 'servos', branch: 'concord', deep: true, name: 'Leg servos', does: '+1 tile a move', cost: 7, needs: 'plates', mods: { speed: 1 } },
   { id: 'piercing', branch: 'concord', deep: true, name: 'Core drills', does: 'Cover counts 10 less, and armour 1 less', cost: 8, needs: 'optics', mods: { pierce: 10 } },
   { id: 'keys', branch: 'concord', deep: true, name: 'Walker keys', does: 'Slicers can take over walkers', cost: 7, needs: 'servos', mods: { keys: 1 } },
+  { id: 'point', branch: 'concord', deep: true, name: 'Point guns', does: 'A second gun on the ship. It hits harder, and knocks off a clamp', cost: 6 },
   { id: 'pack', branch: 'synth', name: 'Pack signals', does: 'Swarm gives +3 more aim for each fighter', cost: 5, mods: { swarm: 1 } },
   { id: 'cipher', branch: 'synth', name: 'Concord ciphers', does: '+4 intel a week', cost: 5 },
+  { id: 'listen', branch: 'synth', deep: true, name: 'Listening in', does: 'You hear about a patrol a week before it finds you', cost: 6 },
   { id: 'spoof', branch: 'synth', deep: true, name: 'Lattice spoofing', does: 'The Lattice grows by 1.5 less a week', cost: 9, needs: 'cipher' },
   { id: 'skin', branch: 'krell', name: 'Debris skin', does: 'Signature fades 6 faster', cost: 6 },
   { id: 'stims', branch: 'krell', name: 'Combat stims', does: 'Medics heal 2 more', cost: 4, mods: { patch: 2 } },
   { id: 'shell', branch: 'krell', deep: true, name: 'Shell plating', does: 'The ship can take 3 more hull damage', cost: 7 },
   { id: 'cold', branch: 'krell', deep: true, name: 'Cold drive', does: 'Running costs 1 hull and a tenth of the supplies, and they lose the trail', cost: 8, needs: 'skin' },
+  { id: 'echo', branch: 'krell', deep: true, name: 'Ghost echo', does: 'One decoy in each ship fight. They shoot at that instead', cost: 5 },
   { id: 'presses', branch: 'people', name: 'Printing presses', does: 'Unrest grows by 1 a week wherever you have a cell', cost: 4 },
   { id: 'drops', branch: 'people', deep: true, name: 'Dead drops', does: 'Cells lose secrecy half as fast', cost: 5 },
   { id: 'radio', branch: 'people', deep: true, name: 'Radio Piranha', does: 'What you say on a hijacked signal carries one region further', cost: 8, needs: 'presses' },
@@ -97,7 +102,13 @@ export function begin(seed = Date.now() | 0, easy = 0) {
     habits: { blast: 0, quiet: 0, range: 0 },
     founded: false,
     dilemma: undefined as { id: string; region: string; who: string } | undefined,
-    raid: false,
+    // Who's found the ship, if anybody has, and who's about to.
+    patrol: undefined as { kind: Hunter; warned?: boolean } | undefined,
+    due: undefined as Hunter | undefined,
+    // They're aboard, and it hasn't been fought out yet.
+    boarded: undefined as { clamps: number; posts: string[] } | undefined,
+    // The last week somebody found us, and how often Stroud has come in person.
+    lastSeen: 0, stroud: 0,
     // How many regions rose when you gave the word. Zero until you do.
     rising: 0,
     notes: [] as Note[], history: [] as { week: number; grip: number; lattice: number }[],
@@ -125,9 +136,9 @@ export function begin(seed = Date.now() | 0, easy = 0) {
 
 // ---- Looking things up ----
 export const region = (c: { regions: Region[] }, id: string) => c.regions.find((r) => r.id === id)!
-export const level = (c: Campaign, id: RoomId) => (c.rooms[id].on ? c.rooms[id].level : 0)
+export const level = (c: Campaign, id: RoomId) => (c.rooms[id].on && !c.rooms[id].hurt && !c.rooms[id].dark ? c.rooms[id].level : 0)
 export const powerUsed = (c: Campaign) => (Object.keys(c.rooms) as RoomId[]).reduce((n, id) => n + (id === 'reactor' || !c.rooms[id].on ? 0 : c.rooms[id].level), 0)
-export const powerOf = (c: Campaign) => power[c.rooms.reactor.level]
+export const powerOf = (c: Campaign) => power[c.rooms.reactor.level] - (c.rooms.reactor.hurt ? 2 : 0)
 export const squadSize = (c: Campaign) => 3 + Math.max(1, level(c, 'hangar'))
 export const healthOf = (c: Campaign, m: Member) => trades[person(m.name).trade].hp + m.rank + modsOf(c).health + (m.trait === 'tough' ? 2 : 0)
 export const fit = (c: Campaign, m: Member) => !m.busy && m.hurt < healthOf(c, m) * 0.5
@@ -182,6 +193,7 @@ export function hire(c: Campaign, name: string) {
 }
 export function upgrade(c: Campaign, id: RoomId) {
   const r = c.rooms[id]
+  if (r.hurt) return 'Mend it first'
   if (r.level > 2) return 'As good as it gets'
   if (c.supplies < roomCost[r.level]) return 'Not enough supplies'
   if (id !== 'reactor' && powerUsed(c) + (r.on ? 1 : r.level + 1) > powerOf(c)) return 'Not enough power'
@@ -194,6 +206,14 @@ export function toggle(c: Campaign, id: RoomId) {
   if (id === 'reactor' || !r.level) return 'Nothing to switch'
   if (!r.on && powerUsed(c) + r.level > powerOf(c)) return 'Not enough power'
   r.on = !r.on
+}
+export const mendCost = 15
+export function mendRoom(c: Campaign, id: RoomId) {
+  const r = c.rooms[id]
+  if (!r.hurt) return 'Nothing to mend'
+  if (c.supplies < mendCost) return 'Not enough supplies'
+  c.supplies -= mendCost
+  r.hurt = false
 }
 export function study(c: Campaign, id: string) {
   if (!studiable(c).some((t) => t.id === id)) return 'Not yet'
@@ -236,10 +256,11 @@ export function lead(c: Campaign, id: string, name: string) {
   r.cell.loyalty = 10
   r.cell.strength = Math.min(10, r.cell.strength + 2)
 }
+export const patchCost = 15
 export function patchHull(c: Campaign) {
   if (c.hull >= maxHull(c)) return 'Nothing to mend'
-  if (c.supplies < 20) return 'Not enough supplies'
-  c.supplies -= 20
+  if (c.supplies < patchCost) return 'Not enough supplies'
+  c.supplies -= patchCost
   c.hull++
 }
 
@@ -271,7 +292,7 @@ export function waysIn(c: Campaign, op: Op): { id: Way; name: string; does: stri
 }
 export function missionOf(c: Campaign, op: Op): Mission {
   const way = waysIn(c, op).find((w) => w.id === op.way && !w.no)?.id
-  return { way, twist: op.twist, extra: extraOf(c, op), kind: op.kind, site: sites[op.kind], threat: op.threat, seed: (c.seed ^ (op.id * 7919)) | 0, turned: op.turned, captives: op.captives, target: governors.find((g) => g.id === op.governor)?.name, adapted: adaptedOf(c) }
+  return { clamps: op.clamps, posts: op.posts, way, twist: op.twist, extra: extraOf(c, op), kind: op.kind, site: sites[op.kind], threat: op.threat, seed: (c.seed ^ (op.id * 7919)) | 0, turned: op.turned, captives: op.captives, target: governors.find((g) => g.id === op.governor)?.name, adapted: adaptedOf(c) }
 }
 export function squadFor(c: Campaign, names: string[]): Fighter[] {
   return names.map((name) => {
@@ -485,7 +506,7 @@ export function settleJob(c: Campaign, op: Op, o: Outcome) {
       } else crush(c, r)
       break
     case 'boarding':
-      c.raid = false
+      c.boarded = undefined
       c.signature = won ? 25 : 45
       c.hull = Math.max(0, c.hull - (won ? 1 : 5))
       note(c, won ? 'The ship is ours again' : 'We got them off in the end. The ship’s in a bad way', won ? 'good' : 'bad')
@@ -710,6 +731,7 @@ export function endWeek(c: Campaign) {
   }
   empire(c)
   c.signature = clamp(c.signature - fading(c))
+  for (const r of Object.values(c.rooms)) r.dark = false
   for (const k of ['blast', 'quiet', 'range'] as const) c.habits[k] *= 0.88
   c.founded = false
   c.jobs = 0
@@ -718,6 +740,7 @@ export function endWeek(c: Campaign) {
   freshOps(c)
   nextBeat(c)
   trouble(c)
+  sweep(c)
   check(c)
 }
 function cellWeek(c: Campaign, r: Region) {
@@ -804,7 +827,7 @@ function empire(c: Campaign) {
 function check(c: Campaign) {
   if (c.ending) return
   if (cells(c).filter((r) => r.cell!.loyalty >= 6).length >= 3) openUp(c, 'people')
-  if (c.signature >= 100 && !c.raid) c.raid = true
+  if (c.signature >= 100 && !c.patrol && !c.boarded) spotted(c, 'cutter')
   if (c.hull <= 0) c.ending = 'ship'
   else if (c.lattice >= 100) c.ending = 'lattice'
   else if (c.crew.length < 1 && !cells(c).some((r) => r.cell!.strength >= 2) && !c.pool.some((p) => trades[person(p.name).trade].cost <= c.supplies)) c.ending = 'spent'
@@ -815,10 +838,102 @@ function graveyard(c: Campaign) {
   openUp(c, 'krell')
   c.story.queue.push({ id: 'graveyard', region: 'cairns' })
 }
-// They've found the ship. Run, or fight for it.
+// ---- Getting found ----
+export const patrolChance = (c: Campaign) => (c.signature < 40 ? 0 : c.signature < 70 ? 0.15 : 0.35) * (alive(c, 'stroud') ? 1 : 0.5)
+function spotted(c: Campaign, kind: Hunter, warned = false) {
+  c.patrol = { kind, warned }
+  c.due = undefined
+  c.lastSeen = c.week
+  if (kind === 'cruiser') c.stroud++
+}
+// Every week the ship's bright enough to see, somebody might come and look. Not two weeks running.
+function sweep(c: Campaign) {
+  if (c.patrol || c.boarded || c.rising) return
+  // Stroud comes out in person twice: once when you've made a name for yourself, and once when the Lattice is nearly there.
+  const comes = alive(c, 'stroud') && c.signature >= 40 && ((c.stroud === 0 && c.tally.jobs >= 14 && c.week > 12) || (c.stroud === 1 && c.lattice >= 65))
+  if (c.due) {
+    if (c.signature >= 40) return spotted(c, c.due, true)
+    note(c, 'They came looking, and we were too quiet to find', 'good')
+    c.due = undefined
+    return
+  }
+  if (c.week < 3 || c.week - c.lastSeen < 3 || (!comes && rand(c) >= patrolChance(c))) return
+  const kind: Hunter = comes ? 'cruiser' : c.signature < 70 ? 'picket' : 'hunter'
+  if (!c.known.includes('listen')) return spotted(c, kind)
+  c.due = kind
+  note(c, `We’ve heard them talking. ${{ picket: 'A picket', hunter: 'A hunter', cutter: 'A cutter', cruiser: 'Stroud’s cruiser' }[kind]} will be here next week, unless we’re under 40 signature by then`, 'bad')
+}
+// Everything off, and hope. They know where you are at 100, so there's no hiding from a cutter.
+export const hideOdds = (c: Campaign) => (c.patrol?.kind === 'cutter' ? 0 : clamp(45 + c.rooms.stealth.level * 12 + (c.known.includes('skin') ? 12 : 0) - { picket: 0, hunter: 15, cutter: 0, cruiser: 20 }[c.patrol?.kind ?? 'picket'], 10, 90))
+export function hide(c: Campaign) {
+  const won = rand(c) * 100 < hideOdds(c)
+  for (const [id, r] of Object.entries(c.rooms)) if (id !== 'stealth' && id !== 'reactor') r.dark = true
+  if (won) {
+    c.patrol = undefined
+    c.signature = clamp(c.signature - 10)
+    note(c, 'They went by close enough to read the paint. The rooms we shut stay shut this week', 'good')
+  }
+  return won
+}
+// A picket's only dangerous if it gets home.
+export function letGo(c: Campaign) {
+  c.patrol = undefined
+  c.signature = clamp(c.signature + 25)
+  note(c, 'The picket went home and told everybody. Signature +25', 'bad')
+  check(c)
+}
+export function handsOf(c: Campaign): Hand[] {
+  return c.crew.filter((m) => fit(c, m)).map((m) => ({ name: m.name, rank: m.rank, good: stationList.filter((s) => stations[s].trades.includes(person(m.name).trade)) }))
+}
+export function fightOf(c: Campaign, seen = false): Fight {
+  const { kind, warned } = c.patrol!, dark = Object.values(c.rooms).some((r) => r.dark)
+  return engage({ kind, seed: (c.seed ^ (c.week * 7919)) | 0, threat: clamp(Math.floor(c.week / 10) - c.easy, 0, 2), reactor: power[c.rooms.reactor.level], rooms: c.rooms, dark, hull: c.hull, gap: kind === 'picket' || !seen ? (warned && kind !== 'picket' ? 3 : 2) : 1, hands: handsOf(c), pointGuns: c.known.includes('point'), echo: c.known.includes('echo') })
+}
+// What's left of everybody afterwards.
+export function settleFight(c: Campaign, f: Fight) {
+  const from = c.notes.length, posts = stationList.map((s: Station) => f.crew[s])
+  c.hull = f.hull
+  c.patrol = undefined
+  const broken: string[] = []
+  for (const [id, b] of Object.entries(f.rooms) as [RoomId, Fight['rooms'][RoomId]][]) {
+    const r = c.rooms[id]
+    if (b.hurt && !r.hurt && r.level) broken.push(rooms[id].name.toLowerCase())
+    r.hurt = b.hurt && r.level > 0
+    if (b.shut) r.dark = true
+  }
+  if (broken.length) note(c, `Out until somebody mends ${broken.length > 1 ? 'them' : 'it'}: ${broken.join(', ')}`, 'bad')
+  // With the reactor hurt there might not be enough to go round.
+  for (const id of ['lab', 'training', 'comms', 'workshop', 'medbay', 'hangar', 'stealth'] as RoomId[]) if (powerUsed(c) > powerOf(c) && c.rooms[id].level) c.rooms[id].on = false
+  for (const m of c.crew) {
+    if (!posts.includes(m.name)) continue
+    // Nobody dies at their station, but they can be carried off it.
+    if (f.pain[m.name]) m.hurt = Math.min(healthOf(c, m) - 1, m.hurt + f.pain[m.name]), note(c, `${m.name} was hurt`, 'bad')
+    learn(c, m, 14)
+  }
+  if (f.over === 'crippled') {
+    const worth = { picket: 30, hunter: 55, cutter: 70, cruiser: 150 }[f.kind]
+    c.supplies += worth
+    c.intel += 10
+    c.signature = Math.min(c.signature, 25)
+    note(c, `We went through what was left of them. +${worth} supplies, +10 intel`, 'good')
+  } else if (f.over === 'away') {
+    c.signature = Math.min(c.signature, 35)
+    note(c, f.kind === 'cruiser' ? 'We got past Stroud. Not many people can say that' : 'They’ve lost us', 'good')
+  } else if (f.over === 'reported') {
+    c.signature = clamp(c.signature + 25)
+    note(c, 'It got the message out. Signature +25', 'bad')
+  } else if (f.over === 'boarded') {
+    c.boarded = { clamps: f.held, posts }
+    note(c, 'They’re aboard', 'bad')
+  }
+  if (c.hull > 0 && f.over !== 'boarded') graveyard(c)
+  check(c)
+  return c.notes.slice(from)
+}
+// Run, whatever it costs.
 export function flee(c: Campaign) {
   const cost = running(c)
-  c.raid = false
+  c.patrol = undefined
   c.signature = cost.signature
   c.hull = Math.max(0, c.hull - cost.hull)
   c.supplies = Math.floor(c.supplies * cost.keep)
@@ -826,7 +941,16 @@ export function flee(c: Campaign) {
   if (c.hull > 0) graveyard(c)
   check(c)
 }
-export const boarders = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'boarding', region: 'cairns', threat: clamp(1 + Math.round(c.week / 7) - c.easy, 1, 5), weeks: 1, supplies: 0, intel: 0, turned: false })
+export const boarders = (c: Campaign): Op => ({ id: c.nextOp++, kind: 'boarding', region: 'cairns', threat: clamp(1 + Math.round(c.week / 7) - c.easy, 1, 5), weeks: 1, supplies: 0, intel: 0, turned: false, clamps: c.boarded?.clamps, posts: c.boarded?.posts })
+// Nobody left standing to fight them off.
+export function overrun(c: Campaign) {
+  c.boarded = undefined
+  c.signature = 45
+  c.hull = Math.max(0, c.hull - 5)
+  c.supplies = Math.floor(c.supplies / 2)
+  note(c, 'There was nobody fit to stop them. They took what they wanted, and wrecked what they didn’t', 'bad')
+  check(c)
+}
 // The word goes out.
 export function rise(c: Campaign) {
   if (!canRise(c)) return 'Not enough of them are ready'
@@ -849,6 +973,12 @@ export function load(text: string | null): Campaign | undefined {
     // A war from before there was a story joins it after the dock.
     if ((c.version as number) === 1) Object.assign(c, { opening: false, story: { queue: [], done: [], offered: [], again: 0 }, tally: { jobs: 0, sabotage: 0, prison: 0 }, minds: 0, captured: [], tipped: 0, later: [] })
     if ((c.version as number) < 3) c.version = 3
+    // Before there were ship fights, being found meant being boarded.
+    const old = c as unknown as { raid?: boolean }
+    if (old.raid) c.patrol = { kind: 'cutter' }
+    delete old.raid
+    c.lastSeen ??= 0
+    c.stroud ??= 0
     c.opened ??= ['dock', ...(c.minds ? ['synth' as const] : []), ...(c.known.includes('servos') || c.known.includes('piercing') ? ['concord' as const] : [])]
     return c.version === 3 && Array.isArray(c.regions) && c.regions.length === Object.keys(places).length ? c : undefined
   } catch {
