@@ -45,6 +45,24 @@ Trades: Saboteur (satchels), Ghost (harder to notice, can vanish), Gunner (pins 
 
 **Something extra.** Every job but the opening and the core has an optional second goal: carry out Synth minds, the tax ledger or medical records, steal a sled, take a governor or officer alive, stay on the air, or catch an informer.
 
+## The machines
+
+Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`, and the models are built in code in `src/engine/robots.ts` with the parts in `src/engine/mech.ts`. Each carries its mind in a lit jar.
+
+| Machine | What it does |
+| --- | --- |
+| Tick | Runs at you and goes off. Goes off when it's shot, and sets off others |
+| Picket | +5 aim for each other Picket close by |
+| Hound | Runs you down and bites |
+| Eye | Flies and spots |
+| Lancer | Picks somebody, charges for a turn, then hardly ever misses. Break its line or pin it |
+| Rampart | A moving shield for whatever's behind it |
+| Mender | Mends machines, and gets one wreck back up. Drop it first |
+| Walker | Armour stops 2 from every hit |
+| Colossus | The core's guard. Marks ground, and missiles land there a turn later |
+
+**Graphics.** `src/view/quality.ts` has the steps from high to low. On auto it watches how long frames take and moves between them. No step changes a shader, so nothing stalls mid-fight.
+
 ## The story
 
 Scenes and story jobs are in `src/rules/story.ts`, and every name on the planet is in `src/rules/world.ts`. The war opens with the dock strike (which can be skipped). Then three story jobs turn up once you've done enough: a shipping list, the works where the player learns the Lattice is made of living minds, and the ward where prisoners are next. A job you fail or ignore comes back. Scenes change with who's still alive.
