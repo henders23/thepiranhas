@@ -11,6 +11,16 @@ import type { RoomId } from '../rules/campaign.ts'
 export const berths: Record<RoomId, [number, number, number]> = {
   comms: [0, 0.2, -0.14], stealth: [0, 0, 0.45], training: [0.12, -0.02, 0.2], medbay: [-0.12, 0.1, 0.16], lab: [0.2, 0, -0.02], workshop: [-0.2, 0.08, -0.12], hangar: [0.05, -0.16, 0], reactor: [0.05, 0.06, -0.42],
 }
+// A lump of something that used to be part of something else.
+export function rubble() {
+  const rock = new T.IcosahedronGeometry(1, 0), at = rock.attributes.position
+  for (let i = 0; i < at.count; i++) {
+    const k = 0.7 + 0.5 * noise(Math.round(at.getX(i) * 9) * 7 + Math.round(at.getY(i) * 9) * 13 + Math.round(at.getZ(i) * 9) * 29)
+    at.setXYZ(i, at.getX(i) * k, at.getY(i) * k * 0.55, at.getZ(i) * k)
+  }
+  rock.computeVertexNormals()
+  return rock
+}
 export class ShipView {
   private renderer: T.WebGLRenderer
   private scene = new T.Scene()
@@ -58,13 +68,7 @@ export class ShipView {
     this.cruiser.rotation.y = 1.9
     this.cruiser.scale.setScalar(2.4)
     // Bits of whatever used to be up here.
-    const rock = new T.IcosahedronGeometry(1, 0), at = rock.attributes.position
-    for (let i = 0; i < at.count; i++) {
-      const k = 0.7 + 0.5 * noise(Math.round(at.getX(i) * 9) * 7 + Math.round(at.getY(i) * 9) * 13 + Math.round(at.getZ(i) * 9) * 29)
-      at.setXYZ(i, at.getX(i) * k, at.getY(i) * k * 0.55, at.getZ(i) * k)
-    }
-    rock.computeVertexNormals()
-    this.wreck = new T.InstancedMesh(rock, new T.MeshStandardMaterial({ color: 0x4a4644, roughness: 0.75, metalness: 0.45, flatShading: true }), 150)
+    this.wreck = new T.InstancedMesh(rubble(), new T.MeshStandardMaterial({ color: 0x4a4644, roughness: 0.75, metalness: 0.45, flatShading: true }), 150)
     this.wreck.frustumCulled = false
     for (const x of [-0.13, 0.13]) {
       const s = new T.Sprite(new T.SpriteMaterial({ map: halo(), color: 0xe86a34, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false, transparent: true }))

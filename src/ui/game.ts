@@ -7,7 +7,9 @@ import { beats, scenes } from '../rules/story.ts'
 import { facilities, governors, places } from '../rules/world.ts'
 import { ShipView } from '../view/ship.ts'
 import { el } from './dom.ts'
+import { FightScreen } from './fight.ts'
 import { MissionScreen } from './mission.ts'
+import { hunters, type Fight } from '../rules/fight.ts'
 
 const slot = 'piranhas.war'
 type Tab = 'planet' | 'ship' | 'crew' | 'lab'
@@ -32,6 +34,7 @@ export class Game {
   private ship?: ShipView
   private globe?: Globe
   private mission?: MissionScreen
+  private fight?: FightScreen
   constructor(private root: HTMLElement) {
     this.stage.append(this.shipBox, this.globeBox, this.tags)
     root.append(this.stage, this.hud, this.sheet)
@@ -99,11 +102,12 @@ export class Game {
     if (tab === 'planet') this.globe!.show(c), this.globe!.choose(this.region, false)
     else this.ship!.look('ship')
     this.hud.innerHTML = this.top() + (tab === 'planet' ? this.planet() : tab === 'ship' ? this.rooms() : tab === 'crew' ? this.crew() : this.lab()) + this.foot()
-    this.tags.innerHTML = tab === 'ship' ? (Object.keys(C.rooms) as C.RoomId[]).map((id) => `<button class="tag${c.rooms[id].level && c.rooms[id].on ? '' : ' dim'}" data-room="${id}" data-go="room" data-id="${id}">${C.rooms[id].name}</button>`).join('') : ''
+    this.tags.innerHTML = tab === 'ship' ? (Object.keys(C.rooms) as C.RoomId[]).map((id) => `<button class="tag${c.rooms[id].level && c.rooms[id].on && !c.rooms[id].hurt && !c.rooms[id].dark ? '' : ' dim'}" data-room="${id}" data-go="room" data-id="${id}">${C.rooms[id].name}</button>`).join('') : ''
     this.keep()
     if (c.opening) return this.strike()
     if (c.ending) return this.end()
-    if (c.raid) return this.raid()
+    if (c.boarded) return this.aboard()
+    if (c.patrol) return this.found()
     if (c.story.queue.length) return this.scene()
     if (c.dilemma) this.dilemma()
   }
@@ -118,7 +122,7 @@ export class Game {
     return `<header class="top"><button class="logo" data-go="menu" aria-label="Menu">Piranhas</button><div class="week">Week <b>${c.week}</b></div>
       <div class="stat" title="Food, fuel and favours. ${C.upkeep} a week for each of the crew"><span>Supplies</span><b>${c.supplies}</b></div><div class="stat" title="What you know. Contacting a new cell costs ${C.contactCost}"><span>Intel</span><b>${c.intel}</b></div>
       <div class="stat" title="At nothing, that’s the end"><span>Hull</span><b class="${c.hull < 4 ? 'bad' : ''}">${c.hull}<small>/${C.maxHull(c)}</small></b></div>
-      <div class="stat wide" title="How visible the ship is. At 100 they find you. Fades ${C.fading(c)} a week"><span>Signature <em>${Math.round(c.signature)}</em></span>${bar(c.signature, c.signature > 70 ? 'hot' : 'warm')}</div>
+      <div class="stat wide" title="How visible the ship is. From 40 a patrol might find you. At 100 they will. Fades ${C.fading(c)} a week"><span>Signature <em>${Math.round(c.signature)}</em></span>${bar(c.signature, c.signature > 70 ? 'hot' : 'warm')}</div>
       <div class="stat wide" title="Their surveillance network. When it covers the planet, there’s nowhere left to hide. ${C.factories(c)} works are building it"><span>Lattice <em>${Math.round(c.lattice)}</em></span>${bar(c.lattice, 'cold')}<small>${C.truth(c) && c.lattice >= 1 ? `About ${(Math.round(c.lattice * 4) * 100).toLocaleString('en-GB')} people. ` : ''}${left} weeks left</small></div></header>`
   }
   private foot() {
@@ -154,11 +158,11 @@ export class Game {
   private rooms() {
     const c = this.war
     return `<aside class="panel ship"><h2>The Redbelly</h2><p>Hiding in the debris ring. Nobody looks at rubbish.</p><div class="row"><span>Power</span>${pips(C.powerUsed(c), C.powerOf(c), 'big')}<b>${C.powerUsed(c)}/${C.powerOf(c)}</b></div>
-      ${c.hull < C.maxHull(c) ? `<button data-go="hull" ${c.supplies < 20 ? 'disabled' : ''}>Patch the hull <small>20 supplies</small></button>` : ''}
+      ${c.hull < C.maxHull(c) ? `<button data-go="hull" ${c.supplies < C.patchCost ? 'disabled' : ''}>Patch the hull <small>${C.patchCost} supplies</small></button>` : ''}
       <div class="rooms">${(Object.keys(C.rooms) as C.RoomId[]).map((id) => {
         const r = c.rooms[id], d = C.rooms[id], next = d.levels[r.level]
-        return `<article class="room${r.on || !r.level ? '' : ' off'}" id="room-${id}"><header><h3>${d.name}</h3>${pips(r.level, 3)}${id !== 'reactor' && r.level ? `<button class="link" data-go="power" data-id="${id}">${r.on ? 'Switch off' : 'Switch on'}</button>` : ''}</header><p>${r.level ? d.levels[r.level - 1] : 'Not built. ' + d.does}</p>
-          ${next ? `<button data-go="upgrade" data-id="${id}" ${c.supplies < C.roomCost[r.level] ? 'disabled' : ''}>${r.level ? 'Upgrade' : 'Build'}: ${next} <small>${C.roomCost[r.level]} supplies${id === 'reactor' ? '' : ', +1 power'}</small></button>` : ''}</article>`
+        return `<article class="room${(r.on && !r.hurt && !r.dark) || !r.level ? '' : ' off'}" id="room-${id}"><header><h3>${d.name}</h3>${pips(r.level, 3)}${id !== 'reactor' && r.level ? `<button class="link" data-go="power" data-id="${id}">${r.on ? 'Switch off' : 'Switch on'}</button>` : ''}</header><p>${r.level ? d.levels[r.level - 1] : 'Not built. ' + d.does}</p>${r.hurt ? '<p class="bad">Shot up. It does nothing until it’s mended.</p>' : r.dark && r.level ? '<p class="less">Shut until the end of the week.</p>' : ''}
+          ${r.hurt ? `<button data-go="mend" data-id="${id}" ${c.supplies < C.mendCost ? 'disabled' : ''}>Mend it <small>${C.mendCost} supplies</small></button>` : next ? `<button data-go="upgrade" data-id="${id}" ${c.supplies < C.roomCost[r.level] ? 'disabled' : ''}>${r.level ? 'Upgrade' : 'Build'}: ${next} <small>${C.roomCost[r.level]} supplies${id === 'reactor' ? '' : ', +1 power'}</small></button>` : ''}</article>`
       }).join('')}</div></aside>`
   }
   private member(m: C.Member, extra = '') {
@@ -225,7 +229,7 @@ export class Game {
       ${extra ? `<section class="extra"><h3>${extras[extra].title} <small>If you can</small></h3><p>${extras[extra].brief}</p><p class="good">${extras[extra].gain}.</p></section>` : ''}
       ${op.kind === 'hijack' ? `<section><h3>What to say</h3><div class="roads">${(Object.keys(C.messages) as C.Message[]).filter((m) => m !== 'truth' || C.truth(c)).map((m) => `<button data-go="message" data-id="${m}" aria-pressed="${(op.message ?? 'anger') === m}" class="${(op.message ?? 'anger') === m ? 'on' : ''}"><b>${C.messages[m][0]}</b><span>${C.messages[m][1]}</span></button>`).join('')}</div></section>` : ''}
       ${roads.length ? `<section><h3>Way in</h3><div class="roads">${roads.map((w) => `<button data-go="way" data-id="${w.id}" aria-pressed="${w === way}" class="${w === way ? 'on' : ''}" ${w.no ? 'disabled' : ''}><b>${w.name}</b><span>${w.no ?? w.does}</span></button>`).join('')}</div></section>` : ''}`
-    this.open(`<h2>${titleOf(op)}</h2><p class="where">${op.kind === 'boarding' ? 'Aboard the Redbelly' : places[op.region].name}</p><p>${quota[op.kind].brief}</p>
+    this.open(`<h2>${titleOf(op)}</h2><p class="where">${op.kind === 'boarding' ? 'Aboard the Redbelly' : places[op.region].name}</p><p>${quota[op.kind].brief}${op.clamps ? ` ${op.clamps > 2 ? 'Three clamps held, so they’re coming in everywhere.' : op.clamps > 1 ? 'Two clamps held, so there are two ways in.' : 'Only one clamp held, so there’s one way in.'} Anybody who was at a station starts there.` : ''}</p>
       <dl class="facts"><dt>Guard</dt><dd>${pips(op.threat, 5)} ${threatName[op.threat]}</dd><dt>If it works</dt><dd>${gain}</dd>${g ? `<dt>Target</dt><dd>${g.name}</dd>` : ''}${op.captives?.length ? `<dt>Inside</dt><dd>${op.captives.join(', ')}</dd>` : ''}${learnt.length ? `<dt>They’ve learnt</dt><dd>${learnt.join(', ')}</dd>` : ''}</dl>${more}
       <h3>Who’s going <small>${this.squad.length} of ${size}</small></h3><div class="pick">${c.crew.map((m) => {
         const ok = C.fit(c, m), hp = C.healthOf(c, m)
@@ -252,7 +256,7 @@ export class Game {
   // Anything still waiting to be said?
   private pending() {
     const c = this.c
-    return !!c && this.root.dataset.screen === 'command' && !c.ending && (c.opening || c.raid || c.story.queue.length > 0 || !!c.dilemma)
+    return !!c && this.root.dataset.screen === 'command' && !c.ending && (c.opening || c.patrol || c.boarded || c.story.queue.length > 0 || !!c.dilemma)
   }
   private launch() {
     const c = this.war, op = this.op!, names = [...this.squad]
@@ -284,7 +288,7 @@ export class Game {
     C.endWeek(c)
     play('click', 0.4)
     this.show()
-    if (c.ending || c.raid || c.dilemma || c.story.queue.length) return void (this.held = c.notes)
+    if (c.ending || c.patrol || c.boarded || c.dilemma || c.story.queue.length) return void (this.held = c.notes)
     this.report(c.notes, was)
   }
   private held?: C.Note[]
@@ -296,10 +300,39 @@ export class Game {
     const c = this.war, d = c.dilemma!, q = C.dilemmas[d.id]
     this.open(`<h2>${q.title}</h2><p>${q.text(places[d.region].name, d.who)}</p><div class="choices">${q.choices.map(([a, b], i) => `<button data-go="choose" data-id="${i}"><b>${a}</b><span>${b}</span></button>`).join('')}</div>`, 'dilemma', true)
   }
-  private raid() {
+  private found() {
+    const c = this.war, { kind, warned } = c.patrol!, k = hunters[kind], odds = Math.round(C.hideOdds(c)), able = c.crew.some((m) => C.fit(c, m)), cost = C.running(c)
+    const why = { picket: 'A small ship has come round the edge of the ring, and it’s stopped.', hunter: 'Something fast is working its way through the wreckage. It’s checking every piece.', cutter: 'They know exactly where we are. The cutter’s full of marines, and there’s a hunter beside it.', cruiser: 'Garrick Stroud has come in person. The cruiser’s so big that it’s blocking out the sun.' }[kind]
+    this.open(`<h2>${kind === 'cruiser' ? 'Stroud' : 'They’ve found us'}</h2><p class="where">${k.name}${warned ? ', as we heard' : ''}</p><p>${why}</p><p>${k.brief}</p><div class="choices"><button data-go="fight" ${able ? '' : 'disabled'}><b>${kind === 'picket' ? 'Go after it' : 'All hands'}</b><span>${able ? 'A ship fight. About five minutes.' : 'Nobody’s fit to fly.'}</span></button>${kind === 'cutter' ? '' : `<button data-go="hide"><b>Shut everything off and hope</b><span>${odds}% they go past. Every room but the stealth core stays shut this week. If they don’t, you’re in a fight${kind === 'picket' ? '' : ', and they start close'}.</span></button>`}${kind === 'picket' ? '<button data-go="letgo"><b>Let it go</b><span>It tells everybody. Signature +25.</span></button>' : `<button data-go="flee"><b>Run</b><span>−${cost.hull} hull and ${c.known.includes('cold') ? 'a tenth' : 'a third'} of the supplies. Signature drops to ${cost.signature}.</span></button>`}</div>`, 'raid', true)
+    play('alert', 0.5)
+  }
+  private aboard() {
+    const c = this.war, n = c.boarded!.clamps
+    if (c.crew.some((m) => C.fit(c, m))) return this.brief(C.boarders(c))
+    this.open(`<h2>They’re aboard</h2><p>${n > 1 ? `${n} clamps are` : 'One clamp is'} through the hull, and there’s nobody fit to meet them.</p><footer><button class="main" data-go="overrun">Hide in the ducts <small>−5 hull, and half the supplies</small></button></footer>`, 'raid', true)
+  }
+  private battle(seen = false) {
     const c = this.war
-    this.open(`<h2>They’ve found us</h2><p>A cruiser has come out from behind the planet and it isn’t passing by. Run now, or let them board and make them sorry.</p><div class="choices"><button data-go="flee"><b>Run</b><span>−${C.running(c).hull} hull and ${c.known.includes('cold') ? 'a tenth' : 'a third'} of the supplies. Signature drops to ${C.running(c).signature}.</span></button><button data-go="fight" ${c.crew.some((m) => C.fit(c, m)) ? '' : 'disabled'}><b>Repel boarders</b><span>Hold out for seven turns. Lose, and it’s 5 hull.</span></button></div>`, 'raid', true)
-    play('boarding', 0.5)
+    this.close()
+    this.keep()
+    this.ship?.pause()
+    this.root.dataset.screen = 'fight'
+    this.fight = new FightScreen(C.fightOf(c, seen), (f) => this.after(f), () => this.bolt(), () => this.help())
+    this.root.append(this.fight.root)
+  }
+  private bolt() {
+    const c = this.war, cost = C.running(c)
+    this.open(c.patrol?.kind === 'picket' ? '<h2>Let it go?</h2><p>It’ll tell everybody. Signature +25.</p><footer><button class="main" data-go="letgo">Let it go</button><button data-go="shut">Keep at it</button></footer>' : `<h2>Run for it?</h2><p>Everything into the engines, and whatever’s loose goes out of the back. It costs ${cost.hull} hull and ${c.known.includes('cold') ? 'a tenth' : 'a third'} of the supplies, on top of what they’ve already done.</p><footer><button class="main" data-go="flee">Run</button><button data-go="shut">Stay and fight</button></footer>`)
+  }
+  private after(f: Fight) {
+    const c = this.war, notes = C.settleFight(c, f)
+    this.fight?.close()
+    this.fight = undefined
+    this.tab = 'ship'
+    // The boarders won't wait for a report.
+    if (!c.boarded) this.held ??= notes
+    this.show()
+    if (!this.sheet.open && this.held) this.report(this.held), (this.held = undefined)
   }
   private end() {
     const c = this.war, words = {
@@ -314,7 +347,8 @@ export class Game {
     localStorage.removeItem(slot)
   }
   help() {
-    this.open(`<h2>How it works</h2><div class="help"><section><h3>The war</h3><p>Every week you can do two jobs. Then the week ends, your cells do what you told them to, and the Concord does what it likes.</p><p><b>Signature</b> is how easy you are to find. Jobs raise it, and alarms raise it more. At 100 they board you.</p><p><b>The Lattice</b> is their surveillance network. Lose all your chances to blow up the works, and it covers the planet. That’s the end.</p><p><b>Cells</b> are how you win. Train them, keep them hidden, and when five regions are ready, give the word.</p></section>
+    this.open(`<h2>How it works</h2><div class="help"><section><h3>The war</h3><p>Every week you can do two jobs. Then the week ends, your cells do what you told them to, and the Concord does what it likes.</p><p><b>Signature</b> is how easy you are to find. Jobs raise it, and alarms raise it more. From 40 a patrol might find you, and at 100 they will.</p><p><b>The Lattice</b> is their surveillance network. Lose all your chances to blow up the works, and it covers the planet. That’s the end.</p><p><b>Cells</b> are how you win. Train them, keep them hidden, and when five regions are ready, give the word.</p></section>
+      <section><h3>Ship fights</h3><p>You’re shown what they’re about to do, and what your orders will come to, before you press Go.</p><p>Share the <b>power</b> between four stations. Click a room on the ship to shut it for more, but it stays shut that week. A station with the right person does better. Be faster than them, and you pull a step further away.</p><p>Guns, a jam and a close pass at <b>the same part</b> of their ship do far more together than apart. Break the engines and they can’t keep up.</p><p>The first hit on a room puts it out. The rest go into the hull. If clamps hold, you have one round to cut them.</p></section>
       <section><h3>The fights</h3><p>Everybody gets two actions. Firing ends their turn, so move first.</p><p><b>Before you go,</b> scouting shows what’s odd about a job and finds another way in. A strong cell can open a better one. The extra goal is always worth something, and never worth everybody.</p><p>You start <b>hidden</b>. Red tiles are where a guard is looking. Knives are silent. Guns aren’t. Once the alarm’s up, more of them come every couple of turns, so do the job and leave.</p><p><b>Swarm.</b> Every different fighter who goes for the same target in a turn aims 10 better and does 1 more damage than the last.</p><p><b>Graze.</b> A near miss still does half.</p><p>Somebody who goes down is dying, not dead. A medic gets them up. Anybody else can stop the bleeding and carry them. Leave them, and they’re taken.</p></section>
       <section><h3>The planet</h3><dl><dt>Drag, WASD</dt><dd>Turn it</dd><dt>Wheel, + and −</dt><dd>Zoom</dd><dt>Click</dt><dd>Pick a region, or a job</dd><dt>H</dt><dd>See all of it</dd></dl><h3>In a fight</h3><dl><dt>Click</dt><dd>Move, pick somebody, or aim. Click again to fire</dd><dt>1 to 7, F, L</dt><dd>Orders</dd><dt>Tab</dt><dd>Next fighter</dd><dt>Enter</dt><dd>Fire, or end the turn</dd><dt>Drag, WASD</dt><dd>Move the view</dd><dt>Q and E</dt><dd>Turn it</dd><dt>Wheel</dt><dd>Zoom</dd></dl></section></div>`, 'wide')
   }
@@ -400,12 +434,27 @@ export class Game {
         return notes ? this.report(notes) : undefined
       }
       case 'flee': {
+        this.fight?.close()
+        this.fight = undefined
         C.flee(c)
         this.close()
         this.show()
         return
       }
-      case 'fight': return this.brief(C.boarders(c))
+      case 'fight': return this.battle()
+      case 'shut': return this.close()
+      case 'overrun': C.overrun(c); this.close(); return this.show()
+      case 'letgo': this.fight?.close(); this.fight = undefined; C.letGo(c); this.close(); return this.show()
+      case 'hide': {
+        const won = C.hide(c)
+        this.close()
+        if (!won) return this.battle(true)
+        this.held ??= c.notes.slice(-1)
+        this.show()
+        if (!this.sheet.open) this.report(this.held), (this.held = undefined)
+        return
+      }
+      case 'mend': return tried(C.mendRoom(c, id as C.RoomId))
       case 'rise': {
         const no = C.rise(c)
         tried(no)

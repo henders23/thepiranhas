@@ -1,7 +1,8 @@
-import { begin, boarders, canRise, cells, choose, endWeek, fit, found, hire, jobsAWeek, labRate, missionOf, modsOf, order, ready, rise, scout, settleJob, settleStrike, waysIn, squadFor, squadSize, studiable, study, train, upgrade, type Campaign, type Op, type RoomId } from '../src/rules/campaign.ts'
+import { begin, boarders, canRise, cells, choose, endWeek, fightOf, fit, flee, patchHull, found, hide, hideOdds, letGo, mendRoom, overrun, settleFight, hire, jobsAWeek, labRate, missionOf, modsOf, order, ready, rise, scout, settleJob, settleStrike, waysIn, squadFor, squadSize, studiable, study, train, upgrade, type Campaign, type Op, type RoomId } from '../src/rules/campaign.ts'
 import { person } from '../src/rules/people.ts'
 import { deploy, outcome } from '../src/rules/tactics.ts'
 import { play } from './bot.ts'
+import { fly } from './fight.bot.ts'
 
 // Plays a whole war without much imagination.
 const build: RoomId[] = ['training', 'stealth', 'comms', 'hangar', 'reactor', 'workshop', 'lab', 'medbay', 'stealth', 'hangar', 'reactor', 'workshop', 'training', 'lab', 'comms']
@@ -18,9 +19,22 @@ export function job(c: Campaign, op: Op) {
   settleJob(c, op, o)
   return o.done
 }
+// Somebody's found the ship.
+function trouble(c: Campaign, met: string[]) {
+  while (!c.ending && c.hull < 8 && c.supplies > 45 && !patchHull(c));
+  if (c.ending || !c.patrol) return
+  const { kind } = c.patrol, able = c.crew.filter((m) => fit(c, m)).length
+  if (hideOdds(c) > 65 && hide(c)) return void met.push(kind + ':hid')
+  if (able < 3 || c.hull < 4) return void (met.push(kind + ':ran'), kind === 'picket' ? letGo(c) : flee(c))
+  const f = fly(fightOf(c), c.hull > 7)
+  met.push(`${kind}:${f.over}:${f.round - 1}r:-${c.hull - f.hull}`)
+  settleFight(c, f)
+  if (c.boarded && !c.ending) job(c, boarders(c)) || overrun(c)
+  for (const [id, r] of Object.entries(c.rooms)) if (r.hurt) mendRoom(c, id as RoomId)
+}
 export function war(seed: number, easy = 0, weeks = 45, more = true) {
   greedy = more
-  const c = begin(seed, easy), won = [0, 0]
+  const c = begin(seed, easy), won = [0, 0], met: string[] = []
   let plan = 0
   settleStrike(c)
   while (!c.ending && c.week < weeks) {
@@ -38,14 +52,14 @@ export function war(seed: number, easy = 0, weeks = 45, more = true) {
       if (!op) break
       won[1]++
       won[0] += Number(job(c, op))
-      if (c.raid && !c.ending) job(c, boarders(c)) || (c.raid = false)
+      trouble(c, met)
     }
     if (!c.ending) endWeek(c)
-    if (c.raid && !c.ending) job(c, boarders(c)) || (c.raid = false)
+    trouble(c, met)
   }
-  return { c, won }
+  return { c, won, met }
 }
 if (process.argv[1]?.endsWith('war.ts')) for (const s of process.argv.slice(2)) {
-  const { c, won } = war(+s * 7717, 0)
-  console.log(`seed ${s} week ${c.week} ${c.ending ?? 'still going'} · jobs ${won.join('/')} · lattice ${Math.round(c.lattice)} · grip ${c.history.filter((_, i) => i % 6 === 0).map((h) => h.grip + '/' + h.lattice).join(' ')} · ready ${c.regions.filter(ready).length} cells ${cells(c).length} · dead ${c.dead.length} hull ${c.hull} money ${c.supplies} story ${c.story.done.join('+') || 'none'} minds ${c.minds} known ${c.known.length} lab ${labRate(c)}`)
+  const { c, won, met } = war(+s * 7717, 0)
+  console.log(`seed ${s} week ${c.week} ${c.ending ?? 'still going'} · jobs ${won.join('/')} · lattice ${Math.round(c.lattice)} · grip ${c.history.filter((_, i) => i % 6 === 0).map((h) => h.grip + '/' + h.lattice).join(' ')} · ready ${c.regions.filter(ready).length} cells ${cells(c).length} · dead ${c.dead.length} hull ${c.hull} money ${c.supplies} story ${c.story.done.join('+') || 'none'} minds ${c.minds} known ${c.known.length} lab ${labRate(c)} · ${met.join(' ') || 'never found'}`)
 }

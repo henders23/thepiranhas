@@ -230,6 +230,10 @@ export const ways: Partial<Record<Site, Partial<Record<Way, { name: string; does
 }
 // Things worth stopping for. Each one stands where there'd have been a crate.
 export const finds: Partial<Record<Site, Tile[]>> = { works: [[14, 8], [14, 6], [16, 10]], vault: [[14, 6]], prison: [[15, 7]] }
+// Aboard the Redbelly: where the helm, the guns, the stealth core and damage control are, and the three places a clamp
+// can come through the hull.
+export const posts: Tile[] = [[16, 2], [9, 2], [16, 10], [9, 10]]
+export const breaches = [[1, 3], [5, 7], [9, 11]]
 export const place = ([x, y]: Tile, turned = false) => y * fieldWidth + (turned ? fieldWidth - 1 - x : x)
 
 export type Battlefield = {

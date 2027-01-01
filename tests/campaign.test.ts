@@ -58,10 +58,10 @@ test('at full signature they come for the ship, and running costs you', () => {
   const c = C.begin(4)
   c.signature = 99
   C.settleJob(c, op('heist', 'shallows'), won(c))
-  assert.ok(c.raid)
+  assert.equal(c.patrol?.kind, 'cutter')
   const hull = c.hull
   C.flee(c)
-  assert.ok(!c.raid && c.hull === hull - 3 && c.signature < 50)
+  assert.ok(!c.patrol && c.hull === hull - 3 && c.signature < 50)
 })
 test('rooms need power, and turning one off gives it back', () => {
   const c = C.begin(5)
@@ -89,7 +89,7 @@ test('the war is lost when the Lattice is finished or the ship is', () => {
   C.endWeek(a)
   assert.equal(a.ending, 'lattice')
   b.hull = 2
-  b.raid = true
+  b.patrol = { kind: 'cutter' }
   C.flee(b)
   assert.equal(b.ending, 'ship')
 })
@@ -104,7 +104,7 @@ test('numbers stay in range through a long, quiet war', () => {
     const c = C.begin(seed, 1)
     while (!c.ending && c.week < 60) {
       if (c.dilemma) C.choose(c, seed % 2 ? 1 : 0)
-      if (c.raid) C.flee(c)
+      if (c.patrol) C.flee(c)
       for (const r of c.regions) if (!r.cell && !C.found(c, r.id)) C.order(c, r.id, 'recruit')
       C.endWeek(c)
       assert.ok(c.supplies >= 0 && c.intel >= 0)
@@ -206,7 +206,7 @@ test('each branch opens for what you bring home, and not before', () => {
   c.story.done.push('works')
   C.settleJob(c, op('sabotage', 'shallows'), won(c, { extra: 1 }))
   assert.ok(deep('synth') && !deep('krell'))
-  c.raid = true
+  c.patrol = { kind: 'cutter' }
   C.flee(c)
   assert.ok(deep('krell') && c.story.queue.some((q) => q.id === 'graveyard') && !deep('people'))
   for (const r of c.regions.slice(0, 3)) r.cell = { strength: 3, secrecy: 9, loyalty: 7, stance: 'low', leader: '', weeks: 0 }
@@ -221,7 +221,7 @@ test('the new techs do what they say', () => {
   c.known.push('skin', 'cold'), (c.studying = 'shell'), (c.progress = 6), (c.hull = 10)
   C.endWeek(c)
   assert.ok(c.known.includes('shell') && c.hull === 13 && C.maxHull(c) === 13)
-  c.supplies = 100, c.raid = true
+  c.supplies = 100, c.patrol = { kind: 'cutter' }
   C.flee(c)
   assert.ok(c.hull === 12 && c.supplies === 90 && c.signature === 20)
   // The Shallows touch the High Cairns, and the High Cairns touch Greenwater.

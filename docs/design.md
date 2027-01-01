@@ -8,7 +8,7 @@ Three things set it apart from XCOM 2:
 
 1. **Cells act on their own.** You don't own territory. You train people, tell them how to behave, and live with what they do.
 2. **Missions change the empire for good.** Blow up a works and the Lattice slows. Kill a governor and their bonus goes. The Concord also learns from how you fight.
-3. **You're always at risk.** Every loud job raises your signature, and at 100 they board the ship.
+3. **You're always at risk.** Every loud job raises your signature, and the brighter the ship, the likelier a patrol finds it.
 
 ## A week
 
@@ -53,7 +53,20 @@ Some dilemmas come back weeks later because of what you chose.
 
 ## The lab
 
-Twenty techs in five branches, one for each group you learn from. All but the Dockyard are split: the deeper half opens when you win a convoy (Concord), carry a mind out of a works (Synth), run from or survive a boarding (Krell), or have three cells at 6 loyalty (Movement). Five more come later, because they need ship combat or the ending: Cutting gear, Point guns, Listening in, Ghost echo and Wake-up call.
+Twenty-three techs in five branches, one for each group you learn from. All but the Dockyard are split: the deeper half opens when you win a convoy (Concord), carry a mind out of a works (Synth), run from or survive a boarding (Krell), or have three cells at 6 loyalty (Movement). Two more come later: Cutting gear, with the mission that boards a crippled ship, and Wake-up call, with the ending.
+
+## Ship fights
+
+The rules are in `src/rules/fight.ts`, the screen in `src/ui/fight.ts` and the view in `src/view/skirmish.ts`. Who finds you, and what it costs, is in the "Getting found" part of `src/rules/campaign.ts`.
+
+- **Getting found.** From 40 signature there's a 15% chance a week of a picket, and from 70 a 35% chance of a hunter. Nobody comes within three weeks of the last one. At 100 a cutter comes, for certain. Stroud's cruiser comes up to twice. Killing Stroud halves the chances.
+- **Before a fight** you can hide (every room shut for the week), run (the old price) or, with a picket, let it go (+25 signature).
+- **A round.** You see their next move, share power between four stations, and everything happens at once. Nothing in a round is rolled, so the screen can show exactly how it'll turn out. Only their later moves are random.
+- **Swarm.** Guns, a jam and a close pass at the same part of their ship do more together than apart.
+- **Hits.** The first hit on a room puts it out and hurts whoever's in it. The rest go into the hull. At 2 hull they stop shooting and board, so a ship fight can't end the war by itself.
+- **Boarding.** If clamps hold for a round, the fight goes on in the boarding mission. They come in only where the clamps are, and your people start at their stations.
+
+`node --experimental-strip-types tests/fight.bot.ts` plays 25 of each fight, which is how the numbers were set.
 
 ## The war
 
@@ -78,7 +91,6 @@ A simple bot plays missions and whole wars. It wins nearly every light mission a
 ## Next
 
 1. Play it, and tune threat, income and the Lattice clock.
-2. Ship combat, about five minutes a fight, when a patrol finds you.
-3. The hulk, Prize crew, Walk them out and Cut the Quiet, and second maps for heist, convoy and sabotage.
-4. The Quiet, the last supper, governors in the finale, and the better ending, which has to be earned.
-5. Crew stories for the five starters.
+2. The hulk, Prize crew, Walk them out and Cut the Quiet, and second maps for heist, convoy and sabotage.
+3. The Quiet, the last supper, governors in the finale, and the better ending, which has to be earned.
+4. Crew stories for the five starters.

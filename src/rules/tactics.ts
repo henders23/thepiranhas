@@ -1,4 +1,4 @@
-import { fieldCells, fieldHeight, fieldWidth, finds, heightAt, place, readPlan, sizeField, ways, type Battlefield, type Site, type Way } from './battlefield.ts'
+import { breaches, fieldCells, fieldHeight, fieldWidth, finds, heightAt, place, posts, readPlan, sizeField, ways, type Battlefield, type Site, type Way } from './battlefield.ts'
 import { people, person, trades, type Trait } from './people.ts'
 import { enemy, machine, profiles, unit, type Role, type Unit } from './units.ts'
 import type { Struck } from '../engine/impact.ts'
@@ -23,7 +23,9 @@ export type Cue =
 export type Mods = { aim: number; power: number; health: number; blast: number; charges: number; patch: number; swarm: number; graze: number; quiet: number; pierce: number; speed: number; hack: number; keys: number }
 export const noMods: Mods = { aim: 0, power: 0, health: 0, blast: 0, charges: 0, patch: 0, swarm: 0, graze: 0, quiet: 0, pierce: 0, speed: 0, hack: 0, keys: 0 }
 export type Fighter = { name: string; rank: number; trait: Trait; hp?: number; aim?: number }
-export type Mission = { kind: Kind; site: Site; threat: number; seed: number; turned?: boolean; captives?: string[]; target?: string; adapted?: Adapted; way?: Way; twist?: Twist; extra?: Extra }
+export type Mission = { kind: Kind; site: Site; threat: number; seed: number; turned?: boolean; captives?: string[]; target?: string; adapted?: Adapted; way?: Way; twist?: Twist; extra?: Extra
+  // After a ship fight: how many clamps held, and who was at which station.
+  clamps?: number; posts?: string[] }
 // What's different about this one.
 export type Twist = 'night' | 'inspection' | 'civilians' | 'dogs' | 'storm' | 'knew' | 'friend'
 export const twists: Record<Twist, [string, string]> = {
@@ -135,7 +137,8 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
     // What there is to carry off, and who's got it.
     finds: (finds[m.site] ?? []).slice(0, here).map((v) => ({ pos: place(v, m.turned), by: -1 })),
     talked: '',
-    entries: marks.R,
+    // They come in where they're clamped on, so fewer clamps means fewer ways in.
+    entries: m.clamps ? marks.R.filter((p) => breaches.some(([a, b], i) => (i + (Math.abs(m.seed) % 3)) % 3 < m.clamps! && Math.floor(p / fieldWidth) >= a && Math.floor(p / fieldWidth) <= b)) : marks.R,
     spots: marks.O.map((pos) => ({ pos, done: false, gone: false })),
     // The round it all went wrong. Zero while nobody knows you're there.
     alarm: 0,
@@ -156,7 +159,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
   const starts = way ?? [...marks.E].sort((a, b) => (m.site === 'hideout' || m.site === 'ship' ? 0 : distance(b, 0) - distance(a, 0)))
   squad.forEach((f, i) => {
     const who = person(f.name), job = trades[who.trade], hp = job.hp + f.rank + mods.health + (f.trait === 'tough' ? 2 : 0)
-    t.units.push(unit(starts[i % starts.length], {
+    t.units.push(unit(m.posts?.includes(f.name) ? place(posts[m.posts.indexOf(f.name)], m.turned) : starts[i % starts.length], {
       crew: f.name, name: f.name, from: who.from, trade: who.trade, coat: job.coat, body: who.from === 'Krell' ? 'veyri' : 'human', trait: f.trait, max: hp, hp: Math.min(hp, f.hp ?? hp),
       aim: job.aim + (f.aim ?? 0) + f.rank * 3 + mods.aim + (f.trait === 'steady' ? 5 : 0), power: job.power + mods.power, knife: job.knife + (f.trait === 'sharp' ? 2 : 0), speed: job.speed + mods.speed + (f.trait === 'quick' ? 1 : 0),
       range: job.range, uses: job.uses + (who.trade === 'saboteur' ? mods.charges : who.trade === 'slicer' ? mods.hack : 0),
@@ -200,7 +203,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
   } else {
     t.alarm = 1
     t.wave = 2
-    for (let i = 0; i < 2 + Math.floor(m.threat / 2); i++) t.units.push(recruitFoe(t, freeNear(t, pick(t, marks.R)), { alert: true }))
+    for (let i = 0; i < (m.clamps ? m.clamps + 1 : 2) + Math.floor(m.threat / 2); i++) t.units.push(recruitFoe(t, freeNear(t, pick(t, t.entries)), { alert: true }))
   }
   t.log.push(t.alarm ? 'They’re already here' : 'Nobody knows you’re here')
   updateSight(t)
