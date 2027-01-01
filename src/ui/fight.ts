@@ -202,7 +202,7 @@ export class FightScreen {
       s.x = Math.max(s.w / 2 + 8, Math.min(width - s.w / 2 - 8, s.x))
       s.y += i % 2 ? 74 : -74
       for (let n = 0; n < 5 && used.some((u) => Math.abs(u.x - s.x) < (u.w + s.w) / 2 + 6 && Math.abs(u.y - s.y) < 48); n++) s.y += i % 2 ? 50 : -50
-      s.y = Math.max(128, s.y)
+      s.y = Math.max(s.x - s.w / 2 < 240 ? 148 : 128, s.y)
       used.push(s)
       s.t.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px) translate(-50%,-50%)`
     })

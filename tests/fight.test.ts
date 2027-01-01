@@ -152,3 +152,10 @@ test('a war from before there were ship fights can still be found', () => {
   const d = C.load(JSON.stringify(c))!
   assert.ok(d.patrol?.kind === 'cutter' && d.lastSeen === 0 && !('raid' in d))
 })
+test('every practice fight can be flown to an end, and none of them starts half broken', () => {
+  for (const kind of Object.keys(hunters) as Start['kind'][]) for (let seed = 1; seed < 5; seed++) {
+    const f = C.practice(kind, seed * 7919)
+    assert.ok(spare(f) >= 0 && stationList.every((s) => f.crew[s]) && Object.values(f.rooms).every((r) => !r.hurt))
+    assert.ok(fly(f).over)
+  }
+})
