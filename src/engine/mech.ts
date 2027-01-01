@@ -194,6 +194,8 @@ function markings() {
 export type Blueprint = { geometry: T.BufferGeometry; names: string[] }
 export class Maker {
   readonly names: string[] = []
+  // Stretches whatever's put on next, so one set of parts can be cut for somebody bigger.
+  size: P3 = [1, 1, 1]
   private now = 0
   private at: number[] = []
   private normal: number[] = []
@@ -212,7 +214,7 @@ export class Maker {
   }
   put(kind: Kind, f: Face, at: P3 = [0, 0, 0], turn: P3 = [0, 0, 0], tint = 1) {
     const m = new T.Matrix4().compose(new T.Vector3(...at), new T.Quaternion().setFromEuler(new T.Euler(...turn, 'YXZ')), new T.Vector3(1, 1, 1))
-    const [hex, rough, metal, wear, detail, glow] = stuff[kind], c = new T.Color(this.coats[kind] ?? (kind === 'decal' ? this.coats.paint : undefined) ?? hex).multiplyScalar(tint), p = new T.Vector3(), q = new T.Vector3()
+    const [hex, rough, metal, wear, detail, glow] = stuff[kind], c = new T.Color(this.coats[kind] ?? (kind === 'decal' ? this.coats.paint : undefined) ?? hex).multiplyScalar(tint), p = new T.Vector3(), q = new T.Vector3(), size = new T.Vector3(...this.size)
     // Each part's cut from its own bit of plate.
     const ou = ((this.count * 0.37) % 1) * 3, ov = ((this.count++ * 0.61) % 1) * 3
     for (let i = 0; i < f.at.length; i += 9) {
@@ -221,8 +223,8 @@ export class Maker {
       for (let k = i; k < i + 9; k += 3) {
         const [x, y, z] = [f.at[k], f.at[k + 1], f.at[k + 2]]
         const [u, v] = ax >= ay && ax >= az ? [z, y] : ay >= az ? [x, z] : [x, y]
-        p.set(x, y, z).applyMatrix4(m)
-        q.set(f.normal[k], f.normal[k + 1], f.normal[k + 2]).transformDirection(m)
+        p.set(x, y, z).applyMatrix4(m).multiply(size)
+        q.set(f.normal[k], f.normal[k + 1], f.normal[k + 2]).transformDirection(m).divide(size).normalize()
         this.at.push(p.x, p.y, p.z)
         this.normal.push(q.x, q.y, q.z)
         this.uv.push(u * 0.85 + ou, v * 0.85 + ov)

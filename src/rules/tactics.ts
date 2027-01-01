@@ -95,9 +95,9 @@ const ladder: Role[][] = [
   ['Operator', 'Operator', 'Marauder', 'Picket'],
   ['Operator', 'Marauder', 'Picket', 'Picket', 'Sentinel', 'Tick'],
   ['Marauder', 'Picket', 'Picket', 'Sentinel', 'Gunner', 'Hunter', 'Tick'],
-  ['Marauder', 'Picket', 'Picket', 'Gunner', 'Bulwark', 'Warden', 'Hunter', 'Sentinel', 'Tick', 'Lancer', 'Mender', 'Rampart'],
-  ['Marauder', 'Picket', 'Picket', 'Gunner', 'Warden', 'Hunter', 'Tick', 'Lancer', 'Mender', 'Rampart', 'Titan'],
-  ['Picket', 'Picket', 'Gunner', 'Hunter', 'Tick', 'Lancer', 'Mender', 'Rampart', 'Titan'],
+  ['Marauder', 'Picket', 'Picket', 'Gunner', 'Bulwark', 'Warden', 'Hunter', 'Sentinel', 'Tick', 'Longarm', 'Mender', 'Rampart'],
+  ['Marauder', 'Picket', 'Picket', 'Gunner', 'Warden', 'Hunter', 'Tick', 'Longarm', 'Mender', 'Rampart', 'Titan'],
+  ['Picket', 'Picket', 'Gunner', 'Hunter', 'Tick', 'Longarm', 'Mender', 'Rampart', 'Titan'],
 ]
 const tier = (t: { threat: number }, up = 0) => ladder[Math.max(0, Math.min(ladder.length - 1, t.threat - 1 + up))]
 function recruitFoe(t: Tactical, pos: number, given: Partial<Unit> = {}, up = 0) {
@@ -109,7 +109,7 @@ function recruitFoe(t: Tactical, pos: number, given: Partial<Unit> = {}, up = 0)
   if (rand(t) < 0.16 * a.range) role = 'Bulwark'
   else if (rand(t) < 0.16 * a.quiet && t.twist !== 'storm') role = 'Sentinel'
   // One or two of these make a fight interesting. Four make it a chore.
-  const most = { Mender: 1, Lancer: 1, Rampart: 2, Tick: 3, Titan: 2 }[role as string]
+  const most = { Mender: 1, Longarm: 1, Rampart: 2, Tick: 3, Titan: 2 }[role as string]
   if (most && living(t, true).filter((v) => v.role === role).length >= most) role = 'Picket'
   const e = enemy(role, pos, given)
   if (a.blast > 1 && !machine(e)) e.max = e.hp = e.hp + 1
@@ -212,7 +212,7 @@ export function deploy(m: Mission, squad: Fighter[], mods: Mods = noMods) {
 }
 // Every guard walks between two places, and looks where they're going.
 function beat(t: Tactical, e: Unit) {
-  if (e.role === 'Titan' || e.role === 'Colossus' || e.role === 'Lancer' || e.vip || e.leader) {
+  if (e.role === 'Titan' || e.role === 'Colossus' || e.role === 'Longarm' || e.vip || e.leader) {
     e.route = [e.pos]
     e.face = pick(t, sides) as [number, number]
     return
@@ -772,7 +772,7 @@ function fight(t: Tactical, e: Unit) {
   // They point somebody out, and then they want to go home.
   if (e.vip || (e.mole && t.round > e.arrived + 2)) return flee(t, e)
   if (e.role === 'Mender' && mend(t, e)) return
-  if (e.role === 'Lancer' && lance(t, e)) return
+  if (e.role === 'Longarm' && brace(t, e)) return
   if (e.role === 'Colossus') mark(t, e, squad)
   const cost = approach(t, squad.map((u) => u.pos))
   if (e.range === 1) {
@@ -786,7 +786,7 @@ function fight(t: Tactical, e: Unit) {
   }
   if (e.hp <= 0) return
   const at = bestMark(t, e)
-  if (at && e.role === 'Lancer') aimAt(t, e, at)
+  if (at && e.role === 'Longarm') aimAt(t, e, at)
   else if (at) shoot(t, e, at)
   else if (e.role === 'Warden') e.watch = 1
 }
@@ -796,7 +796,7 @@ function aimAt(t: Tactical, e: Unit, u: Unit) {
   e.lock = t.units.indexOf(u)
   t.log.push(`${e.name} is charging. It’s looking at ${u.name}`)
 }
-function lance(t: Tactical, e: Unit) {
+function brace(t: Tactical, e: Unit) {
   const u = t.units[e.lock]
   e.lock = -1
   if (!u || u.hp <= 0 || !chance(t, e, u)) return false

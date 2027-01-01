@@ -47,7 +47,7 @@ Trades: Saboteur (satchels), Ghost (harder to notice, can vanish), Gunner (pins 
 
 ## The machines
 
-Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`, and the models are built in code in `src/engine/robots.ts` with the parts in `src/engine/mech.ts`. Each carries its mind in a lit jar.
+Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`, and the models are built in code in `src/engine/robots.ts` with the parts in `src/engine/mech.ts`. Each carries its mind in a lit jar. The Picket, Longarm, Rampart and Walker are shaped like people and share one set of bones, cut to each one's size.
 
 | Machine | What it does |
 | --- | --- |
@@ -55,7 +55,7 @@ Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`,
 | Picket | +5 aim for each other Picket close by |
 | Hound | Runs you down and bites |
 | Eye | Flies and spots |
-| Lancer | Picks somebody, charges for a turn, then hardly ever misses. Break its line or pin it |
+| Longarm | Picks somebody, charges for a turn, then hardly ever misses. Break its line or pin it |
 | Rampart | A moving shield for whatever's behind it |
 | Mender | Mends machines, and gets one wreck back up. Drop it first |
 | Walker | Armour stops 2 from every hit |

@@ -73,7 +73,7 @@ export class BattleView {
   private dots = new T.InstancedMesh(new T.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, toneMapped: false, depthWrite: false }), 60)
   private cursor = new T.Mesh(new T.RingGeometry(0.4, 0.47, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, toneMapped: false, depthWrite: false }))
   private pins = new T.Group()
-  // The light a Lancer keeps on whoever it's charging for.
+  // The light a Longarm keeps on whoever it's charging for.
   private beams = [0, 1].map(() => new T.Mesh(new T.BoxGeometry(0.022, 0.022, 1).translate(0, 0, 0.5), new T.MeshBasicMaterial({ color: new T.Color(0xc45cff).multiplyScalar(2.4), transparent: true, blending: T.AdditiveBlending, depthWrite: false })))
   private actors: Actor[] = []
   private track = sequence([])

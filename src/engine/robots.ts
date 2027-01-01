@@ -8,7 +8,7 @@ import type { pose } from './playback.ts'
 // works from nothing but the pose, so a skipped or replayed turn always looks the same.
 type Pose = ReturnType<typeof pose>
 type Seat = { at: T.Vector3; q: T.Quaternion }
-export type RobotKind = 'tick' | 'picket' | 'hound' | 'eye' | 'lancer' | 'rampart' | 'mender' | 'walker' | 'colossus'
+export type RobotKind = 'tick' | 'picket' | 'hound' | 'eye' | 'longarm' | 'rampart' | 'mender' | 'walker' | 'colossus'
 type Design = { coats?: Partial<Record<Kind, number>>; build: (m: Maker) => void; drive: (r: Rig, p: Pose, phase: number) => void; muzzle: [string, P3]; tall: number }
 
 const clamp = (n: number, a = 0, b = 1) => Math.max(a, Math.min(b, n))
@@ -131,87 +131,233 @@ const tick: Design = {
   },
 }
 
-// Two backward legs and a trunk: the Picket's and the Walker's.
-type Stride = { hip: P3; thigh: number; shin: number; shank: number; long: number; lift: number; wide: number; lean: number }
-function stand(r: Rig, p: Pose, s: number, k: Stride, down: number, slide: number) {
-  const n = s < 0 ? 'l' : 'r', step = tread(p, s < 0 ? 0 : 0.5, k.long, k.lift, 0.58)
-  const from = r.point('hips', [s * k.hip[0], k.hip[1], k.hip[2]])
-  const toe = v3(s * (k.wide + 0.08 * down), step.y + 0.02 * down, step.z + (1 - p.run) * s * 0.07 * k.long + slide * down)
-  const tilt = k.lean + 0.5 * step.up + 0.6 * down, ankle = toe.clone().add(v3(0, Math.cos(tilt) * k.shank, -Math.sin(tilt) * k.shank))
-  const end = r.limb(n + 'thigh', n + 'shin', from, ankle, k.thigh, k.shin, v3(s * 0.12, 0.1, 1))
-  const foot = end.clone().add(v3(0, -Math.cos(tilt) * k.shank, Math.sin(tilt) * k.shank))
-  r.strut(n + 'shank', end, foot, v3(0, 0, 1))
-  r.put(n + 'foot', foot, turn(0.35 * step.up - 0.2 * down, s * 0.08))
+// ---- The ones shaped like people ----
+// One set of bones with somebody's proportions, cut to size: `tall` stretches it, `wide` fills it out.
+// Arms and legs hang down from their joints. A leg's front faces forwards, and an arm's faces out past the elbow.
+type Build = { tall: number; wide: number; long: number; lift: number; gait: number }
+const reach = { thigh: 0.43, shin: 0.42, arm: 0.29, fore: 0.26 }
+function torso(m: Maker, k: Build) {
+  m.size = [k.wide, k.tall, k.wide]
+  m.on('hips').put('dark', box(0.23, 0.13, 0.16, 0.03, [0.86, 0.9]), [0, 0.02, 0]).put('paint', front([[-0.075, 0.06], [0.075, 0.06], [0.055, -0.07], [0.02, -0.125], [-0.02, -0.125], [-0.055, -0.07]], 0.04, 0.014), [0, 0, 0.085])
+    .put('paint', box(0.17, 0.12, 0.04, 0.014), [0, 0.0, -0.085], [0.12, 0, 0]).put('steel', box(0.235, 0.032, 0.175, 0.01), [0, 0.085, 0])
+  for (const s of pair) m.put('paint', side([[-0.06, 0.07], [0.06, 0.07], [0.07, -0.02], [0.02, -0.08], [-0.05, -0.05]], 0.03, 0.01), [s * 0.135, 0.015, 0], [0, 0, s * 0.14])
+  // A belly that bends, with plates on the front of it.
+  m.on('waist').put('rubber', bar(0.088, 0.24, 0.1, 14), [0, 0.06, -0.005])
+  for (let i = 0; i < 3; i++) for (const s of pair) m.put(i === 1 ? 'dark' : 'steel', box(0.062, 0.048, 0.03, 0.009), [s * 0.034, 0.005 + i * 0.055, 0.09 + i * 0.005], [-0.05, s * 0.24, 0])
+  for (const s of pair) piston(m, 0.2, 0.014, [s * 0.095, 0.06, 0.005], [0, 0, s * 0.12])
+  for (let i = 0; i < 4; i++) m.put('steel', box(0.05, 0.034, 0.045, 0.008), [0, -0.02 + i * 0.05, -0.1])
+  m.on('chest').put('dark', front([[-0.11, -0.01], [0.11, -0.01], [0.165, 0.12], [0.175, 0.25], [0.1, 0.315], [-0.1, 0.315], [-0.175, 0.25], [-0.165, 0.12]], 0.17, 0.03))
+  for (const s of pair) {
+    // Chest, ribs and shoulder blades.
+    m.put('paint', front(([[0.008, 0.1], [0.1, 0.085], [0.16, 0.14], [0.17, 0.235], [0.1, 0.29], [0.008, 0.27]] as [number, number][]).map(([x, y]) => [x * s, y] as [number, number]).sort((a, b) => Math.atan2(a[1] - 0.18, a[0] - s * 0.09) - Math.atan2(b[1] - 0.18, b[0] - s * 0.09)), 0.06, 0.02), [0, 0, 0.088], [0, s * 0.16, 0])
+    for (let i = 0; i < 2; i++) m.put('paint', box(0.085, 0.036, 0.03, 0.01), [s * 0.072, 0.06 - i * 0.045, 0.088], [0.1, s * 0.35, s * 0.16])
+    m.put('paint', box(0.1, 0.2, 0.04, 0.016, [1.15, 1]), [s * 0.1, 0.19, -0.095], [0, s * -0.12, 0])
+    m.put('steel', hose([[s * 0.07, 0.08, -0.11], [s * 0.13, 0.0, -0.1], [s * 0.1, -0.1, -0.07]], 0.011))
+  }
+  m.put('dark', turned([[0.065, 0.29], [0.1, 0.3], [0.092, 0.34], [0.07, 0.345]], 14)).put('rubber', bar(0.045, 0.12, 0.042), [0, 0.35, 0])
+  for (const s of pair) {
+    const n = s < 0 ? 'l' : 'r'
+    m.on(n + 'arm').put('dark', ball(0.06, 1, 14)).put('dark', bar(0.036, 0.22, 0.045, 12), [0, -0.13, 0]).put('paint', box(0.08, 0.14, 0.055, 0.02, [1.12, 1.1]), [0, -0.155, 0.022])
+    piston(m, 0.17, 0.012, [0, -0.14, -0.04])
+    m.on(n + 'fore')
+    joint(m, 0.041, 0.07, [0, 0, 0])
+    m.put('dark', bar(0.028, 0.2, 0.038, 12), [0, -0.12, 0]).put('paint', box(0.072, 0.17, 0.078, 0.022, [1.22, 1.15]), [0, -0.115, 0.006]).put('trim', box(0.076, 0.018, 0.08, 0.006), [0, -0.185, 0.005]).put('steel', bar(0.03, 0.03, 0.03, 12), [0, -0.222, 0])
+    // Four fingers and a thumb, closed on something.
+    m.on(n + 'hand').put('dark', box(0.07, 0.075, 0.032, 0.01), [0, -0.05, 0]).put('steel', box(0.06, 0.05, 0.012, 0.004), [0, -0.05, 0.019])
+    for (let f = 0; f < 4; f++) m.put('steel', box(0.014, 0.045, 0.018, 0.004), [-0.027 + f * 0.018, -0.1, -0.006], [0.45, 0, 0]).put('dark', box(0.013, 0.042, 0.016, 0.004), [-0.027 + f * 0.018, -0.124, -0.032], [1.45, 0, 0])
+    m.put('dark', box(0.018, 0.05, 0.02, 0.004), [s * -0.042, -0.07, -0.02], [0.7, 0, s * 0.3])
+    m.on(n + 'thigh').put('dark', ball(0.066, 1, 14)).put('dark', bar(0.044, 0.34, 0.058, 12), [0, -0.21, 0]).put('paint', side([[-0.045, -0.05], [0.04, -0.03], [0.082, -0.1], [0.082, -0.2], [0.055, -0.33], [-0.02, -0.33]], 0.122, 0.026)).put('trim', box(0.126, 0.02, 0.06, 0.005), [0, -0.285, 0.03])
+    piston(m, 0.26, 0.016, [0, -0.2, -0.062])
+    m.on(n + 'shin')
+    joint(m, 0.05, 0.105, [0, 0, 0])
+    m.put('paint', side([[0.03, 0.065], [0.068, 0.05], [0.08, 0], [0.065, -0.05], [0.03, -0.055]], 0.088, 0.018)).put('dark', bar(0.03, 0.34, 0.044, 12), [0, -0.2, -0.008])
+      .put('paint', side([[-0.005, -0.06], [0.062, -0.075], [0.066, -0.16], [0.045, -0.345], [-0.02, -0.345], [-0.035, -0.2]], 0.096, 0.02)).put('rubber', ball(0.046, 1.9, 12), [0, -0.15, -0.032])
+    piston(m, 0.16, 0.01, [0, -0.3, -0.045])
+    m.on(n + 'foot')
+    joint(m, 0.034, 0.085, [0, 0, 0])
+    m.put('dark', side([[-0.085, -0.066], [-0.085, -0.015], [-0.03, 0.022], [0.04, 0.012], [0.13, -0.032], [0.165, -0.066]], 0.092, 0.016)).put('paint', side([[0.03, 0.03], [0.07, 0.014], [0.142, -0.022], [0.155, -0.048], [0.05, -0.02]], 0.098, 0.012)).put('rubber', box(0.1, 0.018, 0.256, 0.006), [0, -0.07, 0.04])
+  }
 }
-const legs: Stride = { hip: [0.13, 0, 0], thigh: 0.36, shin: 0.36, shank: 0.24, long: 1.15, lift: 0.17, wide: 0.15, lean: 0.42 }
-// The line soldier. As cheap as they could make it, and there's a lot of them.
+// What goes over the shoulder joint, so an arm can swing under it.
+const pads = (m: Maker, r: number, kind: Kind = 'paint') => { for (const s of pair) m.on((s < 0 ? 'l' : 'r') + 'pad').put(kind, ball(r, 0.8, 16, -0.05, 1), [s * 0.02, -0.005, 0], [0, 0, s * -0.55]).put(kind, box(r * 0.5, r * 1.15, r * 1.5, 0.014, [0.8, 1.15]), [s * (r * 0.72 + 0.01), -r * 0.4, 0], [0, 0, s * -0.06]) }
+// A skull, a jaw and a brow. What looks out of it is up to whoever it's for.
+const skull = (m: Maker, jaw: Kind = 'steel') => m.on('head').put('paint', side([[-0.1, 0.085], [-0.105, 0.165], [-0.06, 0.225], [0.01, 0.24], [0.07, 0.215], [0.1, 0.16], [0.085, 0.128], [-0.03, 0.06]], 0.142, 0.034))
+  .put('dark', side([[-0.07, 0.03], [-0.06, 0.14], [0.08, 0.145], [0.088, 0.09], [0.06, 0.02], [0.0, 0.0]], 0.118, 0.02)).put(jaw, side([[0.0, 0.0], [0.02, 0.055], [0.094, 0.082], [0.1, 0.03], [0.072, -0.012]], 0.098, 0.018))
+const ears = (m: Maker, r: number) => { for (const s of pair) m.put('dark', bar(r, 0.025, r * 0.85, 12), [s * 0.073, 0.115, -0.01], [0, 0, Math.PI / 2]).put('steel', bar(r * 0.5, 0.034, r * 0.5, 8), [s * 0.073, 0.115, -0.01], [0, 0, Math.PI / 2]) }
+
+const firing = (p: Pose) => p.shot.aim || (p.fireTime >= 0 ? smooth(p.fireTime / 0.24) * (1 - smooth((p.fireTime - 0.76) / 0.24)) : 0)
+// Stands it up, walks it, and lets it fall. Arms come after, since they depend on what they're holding.
+function carry(r: Rig, p: Pose, phase: number, k: Build, twist = 0) {
+  const { down, side: s, jolt } = drop(p), still = 1 - p.run, aim = firing(p), beat = (2 * Math.PI * p.stride) / k.long
+  const at = (x: number, y: number, z: number): P3 => [x * k.wide, y * k.tall, z * k.wide]
+  const high = mix(0.9 - 0.035 * p.run - 0.012 * aim + 0.018 * bob(p, k.long) + 0.004 * Math.sin(phase * 1.3) * still - 0.24 * p.crouch, 0.15 * (k.wide / k.tall), down) * k.tall
+  // It goes over backwards, hips first.
+  r.put('hips', v3(0.025 * Math.sin(beat) * p.run * k.wide, high, (-0.07 * p.hit - 0.36 * down) * k.tall), turn(0.07 * p.run - 1.3 * down, 0.14 * Math.sin(beat) * p.run * k.gait + twist * 0.4 + s * 0.3 * down, 0.03 * Math.sin(beat) * p.run * k.gait + s * (0.16 * down + 0.1 * jolt)))
+  r.hang('waist', 'hips', at(0, 0.11, 0), turn(0.05 * p.run + 0.08 * p.crouch - 0.16 * p.hit + 0.12 * p.lunge, -0.1 * Math.sin(beat) * p.run * k.gait + twist * 0.3, 0))
+  r.hang('chest', 'waist', at(0, 0.16, 0), turn(0.07 * p.run + 0.03 * aim - 0.24 * p.hit - 0.05 * p.kick + 0.2 * p.lunge - 0.08 * down, -0.16 * Math.sin(beat) * p.run * k.gait + twist * 0.3 + 0.3 * s * p.hit, 0.01 * Math.sin(phase * 1.3) * still))
+  // It looks about in jerks, not like a person would.
+  const glance = Math.round(Math.sin(phase * 0.31) * 2) * 0.22 * still * (1 - aim) * (1 - down)
+  r.hang('head', 'chest', at(0, 0.385, 0.012), turn(-0.1 * p.run + 0.25 * down - 0.15 * p.hit - p.pitch * 0.5, glance - twist, 0.4 * s * down))
+  for (const q of pair) {
+    const n = q < 0 ? 'l' : 'r', step = tread(p, q < 0 ? 0 : 0.5, k.long, k.lift, 0.58), from = r.point('hips', at(q * 0.095, 0, 0))
+    // Feet a bit apart, one forward: how anybody stands with something heavy.
+    const ankle = v3(q * (0.13 + 0.05 * down) * k.wide, 0.079 * k.tall + step.y, step.z - (still * q * 0.11 + 0.12 * p.crouch * q) * k.wide + (0.34 - 0.13 * q * s) * down * k.tall)
+    const end = r.limb(n + 'thigh', n + 'shin', from, ankle, reach.thigh * k.tall, reach.shin * k.tall, v3(q * (0.16 + 0.3 * down), 0.9 * down, 1))
+    // Heel first, then off the toe.
+    r.put(n + 'foot', end, turn(0.55 * step.up * (step.z < 0 ? 1 : -0.5) - 0.7 * down, q * (0.16 * still + 0.5 * down)))
+  }
+  return { at, aim, down, s, still, beat, limp: smooth((p.fall - 0.25) / 0.4) }
+}
+// An arm from its shoulder to wherever the hand has to be, with the elbow out to the side.
+function arm(r: Rig, k: Build, q: number, hand: T.Vector3, pole = v3(q * 0.75, -0.75, -0.45)) {
+  const n = q < 0 ? 'l' : 'r', from = r.point('chest', [q * 0.212 * k.wide, 0.235 * k.tall, 0])
+  r.limb(n + 'arm', n + 'fore', from, hand, reach.arm * k.tall, reach.fore * k.tall, pole)
+  r.hang(n + 'hand', n + 'fore', [0, -0.235 * k.tall, 0], turn(0.15, 0, 0))
+  // The pad follows the arm about a third of the way up.
+  const out = clamp(v3().subVectors(hand, from).dot(v3(0, 0, 1).applyQuaternion(r.seats.chest.q)) / (0.5 * k.tall), -1, 1)
+  r.hang(n + 'pad', 'chest', [q * 0.212 * k.wide, 0.245 * k.tall, 0], turn(-0.35 * out, 0, q * -0.18))
+}
+// It lets go of whatever it was holding, and that ends up flat on the floor beside it.
+function letGo(r: Rig, k: Build, c: ReturnType<typeof carry>) {
+  const g = r.seats.gun, k2 = c.limp
+  g.at.lerp(v3(0.52 * k.tall, 0.07 * k.wide, -0.62 * k.tall), k2)
+  g.q.slerp(turn(0, 0.5 + 0.5 * c.s, Math.PI / 2), k2)
+}
+// Both hands to the gun, and the gun to the shoulder, or down across the body when there's nobody to point it at.
+function shoulder(r: Rig, p: Pose, k: Build, c: ReturnType<typeof carry>, ready: P3, rest: P3, hold: P3, fore: P3) {
+  const lower = (1 - c.aim) * (1 - c.down), spot = ready.map((v, i) => mix(v, rest[i], lower)) as P3
+  const [x, y, z] = c.at(...spot)
+  r.hang('gun', 'chest', [x, y - 0.1 * c.down, z - 0.06 * p.kick + 0.2 * p.lunge], turn(0.5 * lower * (1 - 0.4 * p.run) - p.pitch - 0.05 * p.kick + 0.3 * c.down, -0.75 * lower - 0.5 * c.down, 0.25 * lower))
+  letGo(r, k, c)
+  for (const q of pair) {
+    const hand = r.point('gun', q > 0 ? hold : fore).lerp(v3(q * (0.5 + 0.08 * p.style) * k.tall, 0.06, -0.72 * k.tall + 0.2 * q), q < 0 ? c.limp : 0)
+    arm(r, k, q, hand)
+  }
+}
+
+// The line soldier. They made it look like a person because people stop for a person.
+const line: Build = { tall: 0.95, wide: 0.98, long: 1.2, lift: 0.13, gait: 1 }
 const picket: Design = {
-  tall: 1.78, muzzle: ['gun', [0, -0.02, 0.62]],
+  tall: 1.78, muzzle: ['gun', [0, 0.005, 0.6]],
   build(m) {
-    m.on('hips').put('dark', box(0.2, 0.1, 0.15, 0.02), [0, 0.02, 0]).put('paint', front([[-0.1, 0.05], [0.1, 0.05], [0.07, -0.1], [0, -0.14], [-0.07, -0.1]], 0.04), [0, 0, 0.085]).put('paint', box(0.16, 0.11, 0.04, 0.012), [0, 0.0, -0.09], [0.15, 0, 0])
-    for (const s of pair) joint(m, 0.055, 0.07, [s * 0.13, 0, 0])
-    m.put('rubber', bar(0.055, 0.2, 0.065, 12), [0, 0.14, -0.01])
-    for (let i = 0; i < 3; i++) m.put('steel', bar(0.075, 0.018, 0.075, 12, 0.004), [0, 0.09 + i * 0.05, -0.01])
-    m.on('chest')
-      .put('paint', side([[-0.12, 0.06], [-0.14, 0.3], [-0.04, 0.37], [0.09, 0.34], [0.165, 0.22], [0.12, 0.04], [0.02, 0.0]], 0.27, 0.025))
-      .put('paint', side([[0.05, 0.3], [0.13, 0.3], [0.185, 0.21], [0.14, 0.09], [0.08, 0.1]], 0.15, 0.015)).put('trim', box(0.275, 0.035, 0.18, 0.008), [0, 0.105, 0.01])
-      .put('dark', box(0.17, 0.22, 0.09, 0.02, [0.85, 0.8]), [0, 0.2, -0.17]).put('dark', bar(0.05, 0.36, 0.05), [0, 0.3, -0.01], [0, 0, Math.PI / 2])
-    mind(m, 0.045, 0.16, [0, 0.21, -0.225])
-    vents(m, 4, 0.09, 0.024, [-0.07, 0.03, 0.115])
-    m.put('decal', mark(0.075, 0.075, [1, 0, 1, 1]), [0.075, 0.245, 0.173], [-0.15, 0, 0]).put('steel', hose([[0.08, 0.1, -0.14], [0.13, 0.02, -0.13], [0.09, -0.07, -0.08]], 0.013)).put('steel', hose([[-0.08, 0.1, -0.14], [-0.13, 0.02, -0.13], [-0.09, -0.07, -0.08]], 0.013))
-    m.put('dark', bar(0.005, 0.26, 0.003, 6, 0.001), [-0.075, 0.42, -0.16], [-0.12, 0, 0])
-    m.on('head').put('dark', bar(0.04, 0.08, 0.035), [0, 0.0, 0])
-      .put('paint', side([[-0.1, 0.05], [-0.09, 0.15], [-0.02, 0.185], [0.08, 0.165], [0.125, 0.1], [0.115, 0.075], [0.0, 0.07]], 0.125, 0.018)).put('dark', side([[-0.07, 0.04], [-0.06, 0.09], [0.105, 0.085], [0.09, 0.03], [0.03, 0.01]], 0.105, 0.012))
-      .put('glow', box(0.092, 0.014, 0.012, 0.003), [0, 0.072, 0.108]).put('steel', box(0.02, 0.07, 0.07, 0.006), [0.072, 0.11, -0.01]).put('dark', cup(0.02, 0.05, 0.006), [0.075, 0.12, 0.05], [Math.PI / 2, 0, 0])
-    for (const s of pair) {
-      const n = s < 0 ? 'l' : 'r'
-      m.on(n + 'arm')
-      joint(m, 0.05, 0.08, [0, 0, 0])
-      m.put('paint', side([[-0.085, -0.09], [-0.09, 0.05], [-0.03, 0.09], [0.05, 0.085], [0.095, 0.02], [0.08, -0.09]], 0.075, 0.018), [s * 0.055, 0, 0]).put('trim', box(0.012, 0.03, 0.14, 0.004), [s * 0.094, -0.055, 0])
-      m.put('dark', box(0.05, 0.22, 0.055, 0.012), [0, -0.13, 0])
-      piston(m, 0.17, 0.014, [0, -0.1, -0.045])
-      if (s > 0) m.put('decal', mark(0.09, 0.09, [0, 0, 1, 1]), [s * 0.0945, 0.01, 0], [0, Math.PI / 2, 0])
-      m.on(n + 'fore')
-      joint(m, 0.04, 0.065, [0, 0, 0])
-      m.put('paint', box(0.075, 0.17, 0.085, 0.016, [1.15, 1.1]), [0, -0.11, 0]).put('dark', bar(0.028, 0.07, 0.03, 10), [0, -0.22, 0])
-      m.put('steel', box(0.05, 0.05, 0.035, 0.008), [0, -0.265, 0])
-      for (const f of [-0.017, 0, 0.017]) m.put('dark', box(0.012, 0.06, 0.018, 0.003), [f, -0.3, 0.014], [-0.5, 0, 0])
-      m.on(n + 'thigh')
-      m.put('dark', box(0.065, 0.32, 0.075, 0.014), [0, -0.17, 0]).put('paint', side([[-0.02, -0.04], [0.06, -0.02], [0.085, -0.14], [0.06, -0.27], [0.0, -0.3]], 0.1, 0.016)).put('trim', box(0.104, 0.02, 0.05, 0.004), [0, -0.235, 0.045])
-      piston(m, 0.24, 0.016, [0, -0.17, -0.055])
-      m.on(n + 'shin')
-      joint(m, 0.046, 0.1, [0, 0, 0])
-      m.put('dark', box(0.05, 0.32, 0.055, 0.012), [0, -0.18, 0]).put('paint', side([[0.01, 0.05], [0.065, 0.03], [0.07, -0.1], [0.045, -0.25], [0.0, -0.26]], 0.085, 0.014))
-      piston(m, 0.2, 0.012, [0, -0.17, -0.045])
-      m.on(n + 'shank')
-      joint(m, 0.036, 0.085, [0, 0, 0])
-      m.put('steel', box(0.045, 0.23, 0.05, 0.01, [1.2, 1.3]), [0, -0.12, 0]).put('paint', box(0.06, 0.12, 0.02, 0.006), [0, -0.09, 0.034])
-      m.on(n + 'foot').put('dark', side([[-0.07, 0.0], [-0.06, 0.045], [0.02, 0.06], [0.14, 0.02], [0.15, 0]], 0.09, 0.01)).put('rubber', box(0.095, 0.014, 0.2, 0.004), [0, 0.004, 0.035]).put('steel', box(0.03, 0.02, 0.07, 0.005), [0, 0.012, -0.09])
-    }
-    m.on('gun').put('dark', side([[-0.18, -0.03], [-0.18, 0.04], [0.02, 0.06], [0.22, 0.045], [0.24, -0.01], [0.05, -0.05]], 0.055, 0.01)).put('trim', box(0.062, 0.035, 0.16, 0.006), [0, 0.01, 0.06]).put('steel', box(0.03, 0.13, 0.05, 0.008), [0, -0.1, 0.03], [0.15, 0, 0]).put('dark', box(0.028, 0.09, 0.035, 0.006), [0, -0.075, -0.08], [-0.25, 0, 0])
-      .put('dark', box(0.03, 0.035, 0.1, 0.006), [0, 0.075, 0.0]).put('glow', bar(0.009, 0.006, 0.009, 8, 0.001), [0, 0.08, 0.053], [Math.PI / 2, 0, 0])
-    cannon(m, 0.024, 0.36, [0, 0.005, 0.22], 0.5)
+    torso(m, line), pads(m, 0.085), skull(m)
+    for (const s of pair) m.put('glow', box(0.034, 0.011, 0.014, 0.003), [s * 0.03, 0.118, 0.094], [0, s * 0.3, s * 0.12])
+    ears(m, 0.03)
+    m.put('trim', box(0.03, 0.02, 0.15, 0.006), [0, 0.243, -0.01], [0.06, 0, 0])
+    m.on('chest').put('decal', mark(0.06, 0.06, [1, 0, 1, 1]), [0.088, 0.2, 0.135], [0, 0.16, 0]).put('trim', box(0.1, 0.018, 0.02, 0.005), [-0.09, 0.262, 0.112], [0, -0.16, 0])
+    mind(m, 0.042, 0.17, [0, 0.19, -0.155])
+    m.put('dark', bar(0.005, 0.24, 0.003, 6, 0.001), [-0.11, 0.38, -0.12], [-0.12, 0, 0])
+    m.on('rpad').put('decal', mark(0.07, 0.07, [0, 0, 1, 1]), [0.109, 0.02, 0], [0, Math.PI / 2, 0])
+    m.size = [1, 1, 1]
+    m.on('gun').put('dark', side([[-0.24, -0.055], [-0.24, 0.035], [-0.1, 0.04], [0.02, 0.055], [0.22, 0.045], [0.24, -0.01], [0.05, -0.04], [-0.1, -0.02]], 0.05, 0.01)).put('paint', box(0.058, 0.04, 0.17, 0.008), [0, 0.012, 0.07]).put('steel', box(0.03, 0.13, 0.05, 0.008), [0, -0.095, 0.05], [-0.15, 0, 0]).put('dark', box(0.028, 0.09, 0.035, 0.006), [0, -0.07, -0.07], [0.25, 0, 0])
+      .put('dark', box(0.03, 0.035, 0.1, 0.006), [0, 0.072, 0.0]).put('glow', bar(0.009, 0.006, 0.009, 8, 0.001), [0, 0.076, 0.053], [Math.PI / 2, 0, 0])
+    cannon(m, 0.022, 0.36, [0, 0.005, 0.22], 0.5)
   },
   drive(r, p, phase) {
-    const { down, side: s, jolt } = drop(p), still = 1 - p.run, aim = p.shot.aim || (p.fireTime >= 0 ? smooth(p.fireTime / 0.24) * (1 - smooth((p.fireTime - 0.76) / 0.24)) : 0)
-    const high = mix(0.83 - 0.02 * p.run + 0.025 * bob(p, legs.long) + 0.006 * Math.sin(phase * 1.3) * still - 0.22 * p.crouch, 0.13, down)
-    r.put('hips', v3(0.02 * Math.sin((2 * Math.PI * p.stride) / legs.long) * p.run, high, -0.1 * p.hit - 0.34 * down), turn(0.1 * p.run - 1.25 * down, 0.1 * Math.sin((2 * Math.PI * p.stride) / legs.long) * p.run + s * 0.4 * down, 0.2 * s * down + 0.12 * s * jolt))
-    r.hang('chest', 'hips', [0, 0.22, -0.01], turn(0.1 * p.run + 0.06 * p.crouch - 0.4 * p.hit - 0.05 * p.kick + 0.3 * p.lunge - 0.1 * down, -0.22 * aim - 0.16 * Math.sin((2 * Math.PI * p.stride) / legs.long) * p.run + 0.3 * s * p.hit, 0))
-    // It looks about in jerks, not like a person would.
-    const glance = Math.round(Math.sin(phase * 0.31) * 2) * 0.22 * still * (1 - aim) * (1 - down)
-    r.hang('head', 'chest', [0, 0.38, 0.01], turn(-0.05 * p.run + 0.4 * down - 0.2 * p.hit, glance + 0.22 * aim, 0.35 * s * down))
-    for (const k of pair) stand(r, p, k, legs, down, 0.42 - 0.1 * k)
-    // Both hands to the gun, and the gun to the shoulder.
-    const lower = (1 - aim) * (1 - 0.35 * p.run)
-    r.hang('gun', 'chest', [0.1 - 0.02 * aim, 0.2 - 0.1 * lower - 0.35 * down, 0.2 - 0.05 * p.kick + 0.2 * p.lunge], turn(0.45 * lower - p.pitch - 0.05 * p.kick - 0.1 * p.run + 0.5 * down, (-0.55 * lower + 0.22 * aim) * (1 - down) - 0.9 * down, 0.2 * lower))
-    for (const k of pair) {
-      const n = k < 0 ? 'l' : 'r', from = r.point('chest', [k * 0.205, 0.285, -0.01]), limp = smooth((p.fall - 0.25) / 0.4)
-      const hand = r.point('gun', k > 0 ? [0.0, -0.05, -0.08] : [-0.02, -0.03, 0.15]).lerp(v3(k * (0.45 + 0.1 * p.style), 0.06, -0.62 + 0.3 * k), k < 0 ? limp : limp * 0.3)
-      r.limb(n + 'arm', n + 'fore', from, hand, 0.25, 0.3, v3(k * 0.9, -0.7, -0.5))
-    }
+    const c = carry(r, p, phase, line, -0.3 * firing(p))
+    shoulder(r, p, line, c, [0.1, 0.27, 0.27], [0.07, 0.09, 0.25], [0, -0.05, -0.08], [-0.01, -0.03, 0.18])
   },
 }
 
+// The patient one. It finds somebody, and then it takes its time.
+const thin: Build = { tall: 1.06, wide: 0.9, long: 1.25, lift: 0.14, gait: 0.8 }
+const longarm: Design = {
+  tall: 1.98, muzzle: ['gun', [0, 0.02, 0.98]], coats: { paint: 0x55565a, trim: 0x33263f, glow: 0xc45cff },
+  build(m) {
+    torso(m, thin), pads(m, 0.072), skull(m, 'dark')
+    // One big eye and two small ones, under a hood.
+    lens(m, 0.03, [0.026, 0.122, 0.096], 0.07), lens(m, 0.011, [-0.032, 0.137, 0.092], 0.035), lens(m, 0.011, [-0.036, 0.1, 0.094], 0.035)
+    m.put('trim', side([[-0.135, 0.02], [-0.14, 0.18], [-0.07, 0.262], [0.06, 0.262], [0.135, 0.19], [0.07, 0.222], [-0.04, 0.215], [-0.095, 0.15]].reverse() as [number, number][], 0.176, 0.016))
+    for (const s of pair) m.put('trim', side([[-0.13, 0.0], [-0.135, 0.18], [-0.05, 0.24], [0.03, 0.23], [-0.03, 0.1], [-0.06, 0.0]], 0.014, 0.005), [s * 0.083, 0, 0])
+    m.on('chest').put('decal', mark(0.12, 0.06, [2, 1, 2, 0.5]), [-0.088, 0.2, 0.129], [0, -0.16, 0])
+    mind(m, 0.046, 0.2, [0, 0.17, -0.16])
+    // Strips of cloth, or something like it, down its back and off its belt.
+    for (const s of pair) m.put('trim', front([[-0.06, 0.1], [0.06, 0.1], [0.07, -0.2], [0.03, -0.36], [-0.05, -0.3]], 0.012, 0.004), [s * 0.115, 0.17, -0.135], [0.16, s * -0.1, s * 0.05])
+    m.on('hips').put('trim', front([[-0.05, 0.0], [0.05, 0.0], [0.042, -0.24], [0.0, -0.3], [-0.045, -0.25]], 0.012, 0.004), [0, 0.06, 0.112], [-0.05, 0, 0])
+    m.size = [1, 1, 1]
+    m.on('gun').put('dark', side([[-0.34, -0.09], [-0.34, 0.03], [-0.16, 0.045], [0.2, 0.05], [0.24, -0.02], [-0.06, -0.04], [-0.2, -0.03]], 0.046, 0.01)).put('paint', side([[-0.1, -0.03], [-0.12, 0.06], [0.3, 0.06], [0.36, 0.0], [0.26, -0.035]], 0.06, 0.012)).put('dark', box(0.028, 0.1, 0.036, 0.006), [0, -0.075, -0.09], [0.25, 0, 0])
+      .put('dark', bar(0.026, 0.24, 0.026, 12), [0, 0.115, 0.02], [Math.PI / 2, 0, 0]).put('steel', box(0.02, 0.04, 0.05, 0.004), [0, 0.075, 0.0])
+    lens(m, 0.019, [0, 0.115, 0.14], 0.04)
+    for (const s of pair) m.put('steel', box(0.011, 0.034, 0.66, 0.004), [s * 0.019, 0.02, 0.64])
+    for (let i = 0; i < 6; i++) m.put('copper', turned([[0.024, -0.011], [0.036, -0.011], [0.036, 0.011], [0.024, 0.011]], 10), [0, 0.02, 0.42 + i * 0.065], [Math.PI / 2, 0, 0])
+    m.put('dark', box(0.058, 0.052, 0.05, 0.01), [0, 0.02, 0.95]).put('glow', box(0.01, 0.014, 0.58, 0.003), [0, 0.02, 0.62]).put('steel', box(0.03, 0.03, 0.14, 0.006), [0, -0.035, 0.3])
+  },
+  drive(r, p, phase) {
+    const c = carry(r, p, phase, thin, -0.35 * firing(p))
+    shoulder(r, p, thin, c, [0.1, 0.25, 0.3], [0.06, 0.07, 0.27], [0, -0.06, -0.1], [-0.01, -0.045, 0.24])
+    // It has to charge, and you can see it do it.
+    if (r.look && p.fireTime >= 0) r.look.power.value *= 1 + 2.4 * smooth(p.fireTime / 0.29) * (1 - smooth((p.fireTime - 0.29) / 0.2))
+  },
+}
+
+// A door with somebody behind it.
+const broad: Build = { tall: 1.08, wide: 1.28, long: 1.1, lift: 0.12, gait: 0.7 }
+const rampart: Design = {
+  tall: 2.02, muzzle: ['gun', [0, 0.02, 0.36]], coats: { glow: 0xff7a1c },
+  build(m) {
+    torso(m, broad), pads(m, 0.1), skull(m, 'paint')
+    m.put('glow', box(0.105, 0.013, 0.014, 0.003), [0, 0.114, 0.097]).put('paint', side([[0.06, 0.13], [0.115, 0.135], [0.1, 0.19], [0.03, 0.245]], 0.155, 0.014))
+    ears(m, 0.036)
+    m.on('chest').put('paint', box(0.3, 0.07, 0.2, 0.025, [0.8, 0.8]), [0, 0.315, -0.01])
+    for (const s of pair) mind(m, 0.038, 0.17, [s * 0.06, 0.2, -0.16])
+    m.size = [1, 1, 1]
+    // Three leaves of plate, bent round whoever's behind it, with a slot to look through.
+    m.on('shield').put('paint', front([[-0.17, -0.78], [0.17, -0.78], [0.19, -0.7], [0.19, 0.5], [0.14, 0.58], [-0.14, 0.58], [-0.19, 0.5], [-0.19, -0.7]], 0.045, 0.016)).put('trim', box(0.384, 0.06, 0.05, 0.008), [0, 0.1, 0.004]).put('steel', front([[-0.13, -0.66], [0.13, -0.66], [0.13, -0.02], [-0.13, -0.02]], 0.03, 0.01), [0, 0, 0.022])
+      .put('dark', box(0.25, 0.06, 0.06, 0.01), [0, 0.43, 0.002]).put('glow', box(0.2, 0.014, 0.066, 0.003), [0, 0.43, 0.002]).put('decal', mark(0.2, 0.2, [0, 0, 1, 1]), [0, 0.265, 0.0235]).put('hazard', box(0.33, 0.045, 0.052, 0.008), [0, -0.735, 0.002])
+      .put('dark', box(0.05, 0.3, 0.05, 0.01), [0, 0.02, -0.05]).put('steel', bar(0.018, 0.16, 0.018, 10), [0, 0.02, -0.09])
+    bolts(m, 0.016, [[-0.11, -0.62, 0.04], [0.11, -0.62, 0.04], [-0.11, -0.06, 0.04], [0.11, -0.06, 0.04]])
+    for (const s of pair) m.put('paint', front(([[0, -0.7], [0.1, -0.62], [0.13, 0.4], [0, 0.5]] as [number, number][]).map(([x, y]) => [x * s, y] as [number, number]).sort((a, b) => Math.atan2(a[1], a[0] - s * 0.06) - Math.atan2(b[1], b[0] - s * 0.06)), 0.04, 0.014), [s * 0.185, 0, -0.004], [0, s * 0.55, 0]).put('steel', bar(0.014, 1.1, 0.014, 8), [s * 0.19, -0.1, 0.006])
+    m.on('gun').put('dark', side([[-0.1, -0.03], [-0.1, 0.05], [0.16, 0.055], [0.18, -0.02]], 0.07, 0.012)).put('dark', box(0.032, 0.1, 0.045, 0.008), [0, -0.06, -0.05], [0.2, 0, 0]).put('steel', bar(0.055, 0.05, 0.055, 14), [0, -0.05, 0.08], [0, 0, Math.PI / 2])
+    cannon(m, 0.03, 0.2, [0, 0.02, 0.14], 0.6)
+  },
+  drive(r, p, phase) {
+    const c = carry(r, p, phase, broad, 0.12 * (1 - p.run)), open = c.aim
+    // The shield stays up and square to you. It only leans out of the way to shoot.
+    const held = r.point('chest', c.at(-0.13 - 0.08 * open, 0.04, 0.4 - 0.05 * p.hit)), yaw = 0.1 + 0.28 * open
+    r.put('shield', held.clone().setY(Math.max(0.82, held.y)).lerp(v3(-0.55, 0.08, 0.1), c.down), turn(-0.06 + 0.05 * p.run - 0.25 * p.hit, -yaw).slerp(turn(-Math.PI / 2 + 0.06, 0.5 * c.s), c.down))
+    arm(r, broad, -1, r.point('shield', [0, 0.02, -0.09]).lerp(v3(-0.58, 0.08, -0.5), c.limp))
+    const low = 1 - c.aim, [x, y, z] = c.at(mix(0.2, 0.235, low), mix(0.21, -0.06, low), mix(0.36, 0.2, low))
+    r.hang('gun', 'chest', [x, y - 0.1 * c.down, z - 0.06 * p.kick], turn(0.4 * low - p.pitch - 0.08 * p.kick, -0.08, 0))
+    letGo(r, broad, c)
+    arm(r, broad, 1, r.point('gun', [0, -0.05, -0.07]))
+  },
+}
+
+// The one you hear before you see: the same shape as the others, and half as big again.
+const huge: Build = { tall: 1.36, wide: 1.72, long: 1.5, lift: 0.17, gait: 0.8 }
+const walker: Design = {
+  tall: 2.55, muzzle: ['gun', [0, 0, 0.78]],
+  build(m) {
+    torso(m, huge), pads(m, 0.104)
+    // A small head, a long way down between its shoulders.
+    m.on('head').put('paint', side([[-0.08, 0.02], [-0.085, 0.1], [-0.03, 0.15], [0.05, 0.14], [0.095, 0.08], [0.08, 0.055], [-0.02, 0.02]], 0.118, 0.026)).put('dark', side([[-0.06, 0.0], [-0.05, 0.07], [0.078, 0.07], [0.07, 0.0]], 0.1, 0.014)).put('steel', box(0.07, 0.035, 0.03, 0.008), [0, 0.01, 0.075]).put('glow', box(0.08, 0.014, 0.014, 0.003), [0, 0.05, 0.08])
+    m.on('chest').put('paint', front([[-0.15, 0.28], [0.15, 0.28], [0.11, 0.39], [-0.11, 0.39]], 0.07, 0.022), [0, 0, -0.1]).put('paint', box(0.2, 0.06, 0.06, 0.018), [0, 0.305, 0.085], [-0.35, 0, 0]).put('decal', mark(0.075, 0.075, [2, 0, 1, 1]), [-0.088, 0.19, 0.1365], [0, -0.16, 0])
+      .put('dark', box(0.2, 0.22, 0.09, 0.022), [0, 0.16, -0.15])
+    vents(m, 4, 0.15, 0.036, [0, 0.09, -0.198], -0.5)
+    mind(m, 0.045, 0.18, [0, 0.325, -0.165], [0, 0, Math.PI / 2])
+    for (const s of pair) m.put('steel', bar(0.02, 0.2, 0.018, 10), [s * 0.115, 0.34, -0.16], [-0.2, 0, 0]).put('dark', cup(0.024, 0.05, 0.006), [s * 0.115, 0.44, -0.18], [-0.2, 0, 0])
+    m.on('lpad').put('decal', mark(0.085, 0.085, [0, 0, 1, 1]), [-0.1285, 0.015, 0], [0, -Math.PI / 2, 0])
+    m.size = [1, 1, 1]
+    // Six barrels, and a drum to feed them.
+    m.on('gun').put('dark', side([[-0.28, -0.07], [-0.3, 0.06], [-0.14, 0.11], [0.16, 0.1], [0.22, 0.03], [0.2, -0.08]], 0.15, 0.02)).put('paint', side([[-0.2, 0.05], [-0.14, 0.125], [0.14, 0.115], [0.2, 0.04], [0.1, 0.0], [-0.16, 0.0]], 0.17, 0.018)).put('steel', bar(0.11, 0.12, 0.11, 18), [0, -0.13, 0.02], [0, 0, Math.PI / 2]).put('hazard', bar(0.113, 0.03, 0.113, 18), [0, -0.13, 0.02], [0, 0, Math.PI / 2])
+      .put('dark', box(0.05, 0.13, 0.06, 0.012), [0.02, -0.11, -0.2], [0.2, 0, 0]).put('steel', bar(0.02, 0.2, 0.02, 10), [-0.08, 0.16, 0.1], [0, 0, Math.PI / 2]).put('dark', bar(0.085, 0.12, 0.08, 16), [0, 0, 0.27], [Math.PI / 2, 0, 0])
+    m.on('spin').put('dark', bar(0.03, 0.4, 0.03, 8), [0, 0, 0.2], [Math.PI / 2, 0, 0])
+    for (let i = 0; i < 6; i++) m.put('steel', cup(0.019, 0.48, 0.007, 0.06, 0.019, 9), [Math.sin((i * Math.PI) / 3) * 0.05, Math.cos((i * Math.PI) / 3) * 0.05, 0.24], [Math.PI / 2, 0, 0])
+    for (const z of [0.14, 0.4]) m.put('dark', bar(0.077, 0.03, 0.077, 16, 0.006), [0, 0, z], [Math.PI / 2, 0, 0])
+  },
+  drive(r, p, phase) {
+    const c = carry(r, p, phase, huge, -0.12)
+    // Too heavy to shoulder. It fires from the hip.
+    const low = 1 - c.aim, [x, y, z] = c.at(0.13, mix(0.02, -0.06, low), 0.26)
+    r.hang('gun', 'chest', [x, y, z - 0.05 * p.kick], turn(0.16 * low - p.pitch - 0.02 * p.kick - 0.05 * p.run, 0.12 - 0.3 * low - 0.4 * c.down, 0))
+    letGo(r, huge, c)
+    r.hang('spin', 'gun', [0, 0, 0.3], turn(0, 0, p.fireTime >= 0 ? 26 * p.fireTime * p.fireTime : 0))
+    arm(r, huge, 1, r.point('gun', [0.02, -0.08, -0.19]), v3(0.7, -0.3, -0.7))
+    arm(r, huge, -1, r.point('gun', [-0.09, 0.17, 0.1]).lerp(v3(-0.75, 0.12, -0.85), c.limp))
+  },
+}
+
+// ---- And the ones that aren't ----
 // The hound. It used to be a drone with a bad temper. Now it has teeth.
 const hound: Design = {
   tall: 0.98, muzzle: ['head', [0, 0, 0.34]], coats: { paint: 0x4a4d52, trim: 0x9c2c1c },
@@ -301,87 +447,6 @@ const eye: Design = {
   },
 }
 
-// Three long legs and a longer gun.
-const lancer: Design = {
-  tall: 2.1, muzzle: ['gun', [0, 0.02, 1.08]], coats: { paint: 0x8f8d7c, trim: 0x6a2f86, glow: 0xc45cff },
-  build(m) {
-    m.on('hub').put('dark', bar(0.13, 0.09, 0.11, 16)).put('paint', turned([[0, -0.1], [0.08, -0.09], [0.15, -0.05], [0.15, -0.03], [0, -0.03]], 16)).put('steel', bar(0.075, 0.1, 0.07), [0, 0.08, 0])
-    m.on('gun').put('paint', side([[-0.3, -0.05], [-0.34, 0.05], [-0.2, 0.13], [0.05, 0.12], [0.2, 0.06], [0.22, -0.03], [0.05, -0.09], [-0.18, -0.09]], 0.15, 0.022)).put('trim', side([[-0.26, 0.08], [-0.19, 0.142], [0.04, 0.132], [0.12, 0.09], [0.0, 0.07]], 0.08, 0.01)).put('dark', box(0.19, 0.08, 0.16, 0.02), [0, -0.05, -0.05])
-    mind(m, 0.05, 0.17, [0, 0.03, -0.38], [Math.PI / 2, 0, 0])
-    // Two rails, and the coils that make them worth having.
-    for (const s of pair) m.put('steel', box(0.018, 0.045, 0.86, 0.005), [s * 0.028, 0.02, 0.62]).put('paint', side([[0.15, -0.03], [0.16, 0.07], [0.42, 0.055], [0.46, 0.0], [0.4, -0.02]], 0.014, 0.004), [s * 0.05, 0, 0])
-    for (let i = 0; i < 7; i++) m.put('copper', turned([[0.034, -0.014], [0.052, -0.014], [0.052, 0.014], [0.034, 0.014]], 10), [0, 0.02, 0.5 + i * 0.075], [Math.PI / 2, 0, 0])
-    m.put('dark', box(0.085, 0.07, 0.06, 0.012), [0, 0.02, 1.04]).put('glow', box(0.016, 0.02, 0.8, 0.003), [0, 0.02, 0.6])
-    m.put('dark', bar(0.035, 0.26, 0.035, 12), [0, 0.185, 0.02], [Math.PI / 2, 0, 0]).put('steel', box(0.03, 0.05, 0.05, 0.006), [0, 0.145, 0.0])
-    lens(m, 0.028, [0, 0.185, 0.15], 0.05)
-    m.put('decal', mark(0.2, 0.1, [2, 1, 2, 0.5]), [0.0765, 0.02, -0.08], [0, Math.PI / 2, 0]).put('decal', mark(0.09, 0.09, [3, 0, 1, 1]), [-0.0765, 0.03, -0.08], [0, -Math.PI / 2, 0])
-    for (let i = 0; i < 3; i++) {
-      m.on('a' + i)
-      joint(m, 0.05, 0.08, [0, 0, 0])
-      m.put('dark', box(0.045, 0.5, 0.055, 0.01), [0, -0.25, 0]).put('paint', side([[0.0, -0.02], [0.05, -0.04], [0.055, -0.3], [0.03, -0.42], [0.0, -0.42]], 0.07, 0.012))
-      piston(m, 0.3, 0.014, [0, -0.2, -0.042])
-      m.on('b' + i)
-      joint(m, 0.042, 0.075, [0, 0, 0])
-      m.put('steel', box(0.034, 0.74, 0.042, 0.008, [1.25, 1.4]), [0, -0.38, 0]).put('paint', box(0.055, 0.3, 0.03, 0.008, [1.15, 1]), [0, -0.2, 0.026]).put('trim', box(0.058, 0.03, 0.033, 0.005), [0, -0.33, 0.026])
-      m.put('dark', turned([[0, -0.86], [0.022, -0.79], [0.03, -0.72], [0, -0.71]], 8))
-    }
-  },
-  drive(r, p, phase) {
-    const { down, side: s } = drop(p), still = 1 - p.run, long = 1.3
-    const high = mix(1.32 + 0.03 * bob(p, long, 3) + 0.01 * Math.sin(phase) * still - 0.3 * p.crouch - 0.04 * p.kick, 0.17, down)
-    r.put('hub', v3(0, high, -0.06 * p.kick - 0.12 * p.hit), turn(0.05 * p.run - 0.12 * p.hit + 0.15 * down, 0, 0.12 * s * p.hit + 0.3 * s * down))
-    const scan = 0.28 * Math.sin(phase * 0.28) * still * (1 - +p.busy) * (1 - down)
-    r.hang('gun', 'hub', [0, 0.17, 0.0], turn((0.1 * still + 0.12 * p.run) * (1 - +(p.fireTime >= 0)) - p.pitch - 0.09 * p.kick + 0.12 * down, scan + 0.5 * s * down, 0.45 * s * down))
-    for (let i = 0; i < 3; i++) {
-      const a = (i * 2 * Math.PI) / 3, step = tread(p, i / 3, long, 0.2, 0.62), out = v3(Math.sin(a), 0, Math.cos(a)), splay = mix(0.46, 0.72, down)
-      const to = v3(out.x * splay, step.y, out.z * splay * 0.95 + step.z)
-      r.limb('a' + i, 'b' + i, r.point('hub', [out.x * 0.12, -0.02, out.z * 0.12]), to, 0.5, 0.86, out.clone().multiplyScalar(0.8).setY(0.9))
-    }
-    // It has to charge, and you can see it do it.
-    if (r.look && p.fireTime >= 0) r.look.power.value *= 1 + 2.4 * smooth(p.fireTime / 0.29) * (1 - smooth((p.fireTime - 0.29) / 0.2))
-  },
-}
-
-// Cover that drives itself about.
-const rampart: Design = {
-  tall: 1.45, muzzle: ['head', [0.16, 0.04, 0.42]], coats: { glow: 0xff7a1c },
-  build(m) {
-    m.on('hull').put('paint', side([[-0.34, 0.0], [-0.36, 0.18], [-0.24, 0.32], [0.16, 0.34], [0.34, 0.2], [0.34, 0.04], [0.26, -0.04], [-0.28, -0.04]], 0.44, 0.03)).put('dark', box(0.5, 0.08, 0.5, 0.015), [0, 0.02, 0]).put('steel', box(0.3, 0.05, 0.2, 0.01), [0, 0.34, -0.12])
-    vents(m, 5, 0.28, 0.034, [0, 0.07, -0.36], -0.5)
-    for (const s of pair) mind(m, 0.05, 0.18, [s * 0.12, 0.4, -0.2])
-    m.put('decal', mark(0.34, 0.085, [0, 1.25, 2, 0.5]), [0, 0.28, 0.2505], [-0.86, 0, 0])
-    for (const s of pair) {
-      m.on('hull').put('tread', side([[-0.4, 0.02], [-0.42, 0.12], [-0.32, 0.22], [0.32, 0.22], [0.44, 0.13], [0.4, 0.01], [0.28, -0.14], [-0.28, -0.14]], 0.15, 0.012), [s * 0.34, 0, 0]).put('paint', side([[-0.36, 0.2], [-0.32, 0.27], [0.32, 0.27], [0.43, 0.18], [0.4, 0.14], [0.28, 0.22], [-0.3, 0.22]], 0.18, 0.01), [s * 0.34, 0, 0])
-      m.put('steel', side([[-0.26, -0.08], [-0.34, 0.08], [-0.28, 0.17], [0.28, 0.17], [0.36, 0.1], [0.27, -0.08]], 0.012, 0.004), [s * 0.421, 0, 0])
-      for (let i = 0; i < 4; i++) m.on(`w${s}${i}`).put('dark', bar(0.075, 0.03, 0.075, 14), [0, 0, 0], [0, 0, Math.PI / 2]).put('steel', bar(0.035, 0.045, 0.03, 6), [s * 0.004, 0, 0], [0, 0, Math.PI / 2]).put('steel', box(0.036, 0.012, 0.11, 0.002), [s * 0.002, 0, 0])
-      // The slab, and the arm that carries it.
-      const n = s < 0 ? 'l' : 'r'
-      m.on(n + 'arm').put('dark', box(0.07, 0.07, 0.36, 0.015), [0, 0, 0.17])
-      joint(m, 0.065, 0.09, [0, 0, 0])
-      m.put('chrome', bar(0.018, 0.28, 0.018, 8, 0.003), [0, 0.06, 0.16], [Math.PI / 2, 0, 0])
-      m.on(n + 'slab').put('paint', front([[-0.2, -0.46], [0.2, -0.46], [0.22, 0.24], [s * 0.22, 0.5], [s * -0.1, 0.56], [-0.22, 0.24]].sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0])) as [number, number][], 0.055, 0.022))
-        .put('steel', front([[-0.15, -0.38], [0.15, -0.38], [0.15, 0.04], [-0.15, 0.04]], 0.03, 0.01), [0, 0, 0.035]).put('trim', box(0.4, 0.05, 0.02, 0.006), [0, 0.12, 0.03]).put('dark', box(0.3, 0.7, 0.03, 0.008), [0, -0.03, -0.035]).put('glow', box(0.012, 0.8, 0.02, 0.003), [s * -0.215, -0.06, 0.012])
-        .put('decal', mark(0.17, 0.17, [0, 0, 1, 1]), [0, 0.285, 0.0285])
-      bolts(m, 0.018, [[-0.12, -0.34, 0.053], [0.12, -0.34, 0.053], [-0.12, 0, 0.053], [0.12, 0, 0.053]])
-      m.put('hazard', box(0.4, 0.035, 0.062, 0.008), [0, -0.43, 0])
-    }
-    m.on('head').put('dark', bar(0.09, 0.08, 0.08), [0, -0.05, 0]).put('paint', side([[-0.14, 0.0], [-0.12, 0.12], [0.04, 0.15], [0.16, 0.09], [0.17, 0.0]], 0.22, 0.02)).put('glow', box(0.13, 0.018, 0.012, 0.003), [-0.02, 0.07, 0.168]).put('dark', box(0.07, 0.08, 0.2, 0.012), [0.16, 0.04, 0.03])
-    cannon(m, 0.026, 0.28, [0.16, 0.04, 0.12], 0.5)
-  },
-  drive(r, p, phase) {
-    const { down, side: s, jolt } = drop(p), still = 1 - p.run
-    r.put('hull', v3(0, 0.155 + 0.05 * jolt + 0.004 * Math.sin(p.stride * 60) * p.run, -0.05 * p.kick - 0.05 * p.hit), turn(-0.05 * p.run + 0.03 * p.kick - 0.08 * p.hit + 0.05 * down, 0, 0.12 * s * down))
-    r.hang('head', 'hull', [0, 0.42, 0.02], turn(-p.pitch + 0.45 * down, 0.25 * Math.sin(phase * 0.33) * still * (1 - +p.busy) * (1 - down) + 0.5 * s * down, 0.2 * s * down))
-    for (const k of pair) {
-      const n = k < 0 ? 'l' : 'r', open = p.fireTime >= 0 ? smooth(p.fireTime / 0.2) * (1 - smooth((p.fireTime - 0.75) / 0.25)) : 0
-      r.hang(n + 'arm', 'hull', [k * 0.24, 0.2, 0.22], turn(0.1 * p.run + 0.45 * down, k * (0.12 + 0.35 * open), 0))
-      r.hang(n + 'slab', n + 'arm', [0, 0.17 - 0.12 * down, 0.36], turn(-0.1 * p.run - 0.3 * p.hit + (k === s ? 1.0 : 0.3) * down, k * (0.16 + 0.2 * open), k * 0.12 * down))
-      for (let i = 0; i < 4; i++) r.hang(`w${k}${i}`, 'hull', [k * 0.418, -0.03 + (i % 3 ? 0 : 0.045), -0.27 + i * 0.18], turn(p.stride * 11, 0, 0))
-    }
-    if (r.look) r.look.roll.value = p.stride * 4
-  },
-}
-
 // It puts the others back together. Shoot it first.
 const mender: Design = {
   tall: 1.4, muzzle: ['torch', [0, -0.24, 0]], coats: { trim: 0xc08a1e, glow: 0xffb62e },
@@ -428,66 +493,6 @@ const mender: Design = {
       const k = i % 2 ? 1 : -1, z = i < 2 ? 1 : -1, step = tread(p, i === 0 || i === 3 ? 0 : 0.5, long, 0.12, 0.56), out = v3(k * 0.75, 0, z * 0.66)
       r.limb('a' + i, 'b' + i, r.point('body', [out.x * 0.24, -0.05, out.z * 0.24]), v3(out.x * mix(0.56, 0.62, down), 0.03 + step.y, out.z * mix(0.56, 0.62, down) + step.z), 0.27, 0.45, out.clone().multiplyScalar(0.7).setY(1))
     }
-  },
-}
-
-// The one you hear before you see.
-const big: Stride = { hip: [0.25, 0, 0], thigh: 0.48, shin: 0.5, shank: 0.34, long: 1.5, lift: 0.24, wide: 0.31, lean: 0.4 }
-const walker: Design = {
-  tall: 2.45, muzzle: ['rgun', [0, 0, 0.62]],
-  build(m) {
-    m.on('hips').put('dark', box(0.36, 0.17, 0.28, 0.03)).put('paint', front([[-0.14, 0.08], [0.14, 0.08], [0.1, -0.12], [0, -0.18], [-0.1, -0.12]], 0.05, 0.02), [0, 0, 0.16]).put('steel', bar(0.14, 0.12, 0.14, 16), [0, 0.13, 0])
-    for (const s of pair) joint(m, 0.1, 0.13, [s * 0.24, 0, 0])
-    m.on('hull').put('paint', side([[-0.36, 0.06], [-0.38, 0.32], [-0.24, 0.46], [0.08, 0.48], [0.34, 0.36], [0.46, 0.2], [0.4, 0.06], [0.2, -0.02], [-0.2, -0.02]], 0.46, 0.04)).put('paint', side([[0.1, 0.48], [0.36, 0.37], [0.49, 0.2], [0.42, 0.1], [0.3, 0.14], [0.1, 0.36]], 0.3, 0.025)).put('trim', box(0.47, 0.06, 0.5, 0.012), [0, 0.1, -0.02])
-      .put('dark', side([[0.24, 0.09], [0.4, 0.17], [0.48, 0.13], [0.42, 0.04], [0.24, 0.0]], 0.22, 0.014)).put('glow', box(0.17, 0.024, 0.014, 0.004), [0, 0.115, 0.463], [-0.3, 0, 0])
-      .put('dark', box(0.38, 0.28, 0.12, 0.025), [0, 0.24, -0.4])
-    lens(m, 0.026, [0.13, 0.27, 0.42], 0.05)
-    vents(m, 5, 0.3, 0.04, [0, 0.16, -0.46], -0.5)
-    for (const s of pair) m.put('steel', bar(0.045, 0.3, 0.04, 12), [s * 0.14, 0.5, -0.34], [-0.2, 0, 0]).put('dark', cup(0.052, 0.08, 0.012), [s * 0.14, 0.65, -0.372], [-0.2, 0, 0]), m.put('steel', hose([[s * 0.2, 0.1, -0.34], [s * 0.26, 0.0, -0.25], [s * 0.14, -0.1, -0.12]], 0.02))
-    mind(m, 0.085, 0.24, [0, 0.52, -0.1], [Math.PI / 2, 0, 0])
-    m.put('paint', side([[-0.26, 0.46], [-0.24, 0.6], [-0.16, 0.6], [-0.14, 0.46]], 0.3, 0.016)).put('decal', mark(0.19, 0.19, [1, 0, 1, 1]), [0.2315, 0.29, -0.1], [0, Math.PI / 2, 0]).put('decal', mark(0.19, 0.19, [0, 0, 1, 1]), [-0.2315, 0.29, -0.1], [0, -Math.PI / 2, 0])
-    bolts(m, 0.016, [[-0.13, 0.45, 0.2], [0.13, 0.45, 0.2], [-0.13, 0.4, 0.3], [0.13, 0.4, 0.3]], [0.4, 0, 0])
-    for (const s of pair) {
-      const n = s < 0 ? 'l' : 'r'
-      m.on(n + 'gun')
-      joint(m, 0.09, 0.14, [s * -0.06, 0, 0])
-      m.put('paint', side([[-0.22, -0.1], [-0.24, 0.08], [-0.12, 0.16], [0.14, 0.15], [0.24, 0.06], [0.24, -0.1], [0.05, -0.14]], 0.18, 0.025), [s * 0.08, 0, 0]).put('trim', box(0.186, 0.04, 0.3, 0.008), [s * 0.08, -0.06, 0.0])
-      if (s > 0) {
-        // Six barrels that turn.
-        m.put('dark', bar(0.085, 0.12, 0.08, 16), [s * 0.08, 0, 0.27], [Math.PI / 2, 0, 0])
-        m.on('spin').put('dark', bar(0.03, 0.34, 0.03, 8), [0, 0, 0.16], [Math.PI / 2, 0, 0])
-        for (let i = 0; i < 6; i++) m.put('steel', cup(0.02, 0.42, 0.007, 0.06, 0.02, 9), [Math.sin((i * Math.PI) / 3) * 0.052, Math.cos((i * Math.PI) / 3) * 0.052, 0.2], [Math.PI / 2, 0, 0])
-        for (const z of [0.12, 0.34]) m.put('dark', bar(0.08, 0.03, 0.08, 16, 0.006), [0, 0, z], [Math.PI / 2, 0, 0])
-      } else {
-        m.put('dark', box(0.17, 0.17, 0.14, 0.02), [s * 0.08, 0, 0.27])
-        for (const x of [-0.04, 0.04]) for (const y of [-0.04, 0.04]) m.put('steel', cup(0.034, 0.1, 0.007, 0.07), [s * 0.08 + x, y, 0.32], [Math.PI / 2, 0, 0]), m.put('hazard', ball(0.022, 1.2, 8, 0), [s * 0.08 + x, y, 0.31], [Math.PI / 2, 0, 0])
-      }
-      m.on(n + 'thigh').put('dark', box(0.13, 0.42, 0.14, 0.025), [0, -0.22, 0]).put('paint', side([[-0.03, 0.03], [0.11, 0.05], [0.16, -0.14], [0.12, -0.35], [0.0, -0.4]], 0.18, 0.028)).put('hazard', box(0.184, 0.03, 0.08, 0.006), [0, -0.3, 0.085])
-      piston(m, 0.34, 0.03, [0, -0.22, -0.1])
-      m.on(n + 'shin')
-      joint(m, 0.09, 0.19, [0, 0, 0])
-      m.put('dark', box(0.1, 0.44, 0.11, 0.02), [0, -0.25, 0]).put('paint', side([[0.02, 0.1], [0.13, 0.08], [0.15, -0.12], [0.1, -0.36], [0.0, -0.38]], 0.17, 0.025))
-      for (const k of pair) piston(m, 0.3, 0.02, [k * 0.045, -0.24, -0.085])
-      m.on(n + 'shank')
-      joint(m, 0.07, 0.16, [0, 0, 0])
-      m.put('steel', box(0.095, 0.32, 0.1, 0.018, [1.15, 1.3]), [0, -0.17, 0]).put('paint', box(0.13, 0.17, 0.035, 0.01), [0, -0.12, 0.065])
-      m.on(n + 'foot').put('dark', box(0.15, 0.07, 0.17, 0.018, [0.7, 0.7]), [0, 0.05, 0])
-      for (const t of [-0.45, 0, 0.45]) m.put('steel', side([[0.02, 0.0], [0.02, 0.07], [0.12, 0.06], [0.24, 0.015], [0.25, 0]], 0.07, 0.01), [0, 0, 0], [0, t, 0])
-      m.put('steel', side([[-0.02, 0.0], [-0.02, 0.06], [-0.16, 0.02], [-0.17, 0]].reverse() as [number, number][], 0.07, 0.01))
-    }
-  },
-  drive(r, p, phase) {
-    const { down, side: s, jolt } = drop(p), still = 1 - p.run, beat = (2 * Math.PI * p.stride) / big.long
-    const high = mix(1.16 + 0.035 * bob(p, big.long) + 0.008 * Math.sin(phase * 0.9) * still - 0.02 * p.kick, 0.3, down)
-    r.put('hips', v3(0.04 * Math.sin(beat) * p.run + 0.12 * s * down, high, -0.05 * p.kick - 0.08 * p.hit), turn(0.04 * p.run + 0.18 * down, 0.08 * Math.sin(beat) * p.run, 0.05 * Math.sin(beat) * p.run + s * (0.12 * jolt + 0.3 * down)))
-    const scan = 0.22 * Math.sin(phase * 0.3) * still * (1 - +p.busy) * (1 - down)
-    r.hang('hull', 'hips', [0, 0.2, 0], turn(0.05 * p.run - 0.05 * p.kick - 0.14 * p.hit - 0.4 * p.pitch + 0.28 * down, scan - 0.1 * Math.sin(beat) * p.run, 0.15 * s * p.hit))
-    for (const k of pair) {
-      const n = k < 0 ? 'l' : 'r'
-      r.hang(n + 'gun', 'hull', [k * 0.31, 0.25, 0.02 - (k > 0 ? 0.05 * p.kick : 0)], turn(-0.6 * p.pitch + 0.08 * still + 0.04 * Math.sin(beat + k) * p.run + 0.75 * down, 0, k * 0.2 * down))
-      stand(r, p, k, big, down, 0.24 * k)
-    }
-    r.hang('spin', 'rgun', [0.08, 0, 0.3], turn(0, 0, p.fireTime >= 0 ? 26 * p.fireTime * p.fireTime : 0))
   },
 }
 
@@ -543,9 +548,9 @@ const colossus: Design = {
   },
 }
 
-export const robots: Record<RobotKind, Design> = { tick, picket, hound, eye, lancer, rampart, mender, walker, colossus }
+export const robots: Record<RobotKind, Design> = { tick, picket, hound, eye, longarm, rampart, mender, walker, colossus }
 // Which machine a role in the rules is.
-export const robotFor: Record<string, RobotKind> = { Hunter: 'hound', Sentinel: 'eye', Titan: 'walker', Tick: 'tick', Picket: 'picket', Lancer: 'lancer', Rampart: 'rampart', Mender: 'mender', Colossus: 'colossus' }
+export const robotFor: Record<string, RobotKind> = { Hunter: 'hound', Sentinel: 'eye', Titan: 'walker', Tick: 'tick', Picket: 'picket', Longarm: 'longarm', Rampart: 'rampart', Mender: 'mender', Colossus: 'colossus' }
 
 const idle = { x: 0, y: 0, z: 0, angle: 0, pitch: 0, lean: 0, reloadTime: -1, wind: 0, swing: 0, recoilSide: 0, flinch: 0, lunge: 0, gait: 0, kick: 0, hit: 0, healing: 0, alive: true, fall: 0, busy: false, walking: false, style: 0, stride: 0, run: 0, crouch: 0, fireTime: -1, shot: { aim: 0, kick: 0, bolt: 0, charge: 0 }, stowed: false } as unknown as Pose
 const made = new Map<RobotKind, Blueprint>()

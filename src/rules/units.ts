@@ -13,7 +13,7 @@ export const profiles = {
   Sentinel: { name: 'Eye', body: 'drone', hp: 4, aim: 60, power: 2, speed: 7, range: 10, coat: 0, note: 'Flies, and sees further than people do.' },
   Tick: { name: 'Tick', body: 'drone', hp: 2, aim: 90, power: 4, speed: 6, range: 1, coat: 0, note: 'Runs up to you and goes off. Goes off when it’s shot, too, so pick your moment. A quiet knife switches it off.' },
   Picket: { name: 'Picket', body: 'walker', hp: 5, aim: 52, power: 3, speed: 5, range: 12, coat: 0, note: 'They share one set of eyes: +5 aim for each other Picket within 5 tiles. Split them up.' },
-  Lancer: { name: 'Lancer', body: 'walker', hp: 6, aim: 95, power: 7, speed: 3, range: 20, coat: 0, note: 'Picks somebody, takes a turn to charge, then hardly ever misses. Get out of its sight, or pin it, and it has to start again.' },
+  Longarm: { name: 'Longarm', body: 'walker', hp: 6, aim: 95, power: 7, speed: 3, range: 20, coat: 0, note: 'Picks somebody, takes a turn to charge, then hardly ever misses. Get out of its sight, or pin it, and it has to start again.' },
   Rampart: { name: 'Rampart', body: 'walker', hp: 9, aim: 52, power: 3, speed: 4, range: 9, coat: 0, note: '−30 aim from the front, and −20 on anybody within 2 tiles of it. Armour stops 1.' },
   Mender: { name: 'Mender', body: 'drone', hp: 5, aim: 80, power: 2, speed: 5, range: 1, coat: 0, note: 'Mends other machines, and gets one wreck back on its feet. Drop it first.' },
   Colossus: { name: 'Colossus', body: 'walker', hp: 22, aim: 62, power: 5, speed: 3, range: 14, coat: 0, note: 'Armour stops 2. Every other turn it marks some ground, and a turn later the missiles land there. Explosives ignore the armour.' },
@@ -48,7 +48,7 @@ export type Unit = {
   leader: boolean
   // Shots held back for whoever moves.
   watch: number
-  // Who a Lancer's charging up for. −1 for nobody.
+  // Who a Longarm's charging up for. −1 for nobody.
   lock: number
   // Head down behind whatever there is.
   guard: boolean

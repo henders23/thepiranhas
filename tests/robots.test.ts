@@ -38,8 +38,8 @@ test('Pickets aim better together', () => {
   assert.equal(factor(t, t.units[1], t.units[0], 'Linked'), 5)
   assert.equal(factor(t, t.units[3], t.units[0], 'Linked'), 0)
 })
-test('a Lancer takes a turn to charge, and loses it if it’s pinned or can’t see you', () => {
-  const t = floor(mine(2, 4), theirs('Lancer', 12, 4))
+test('a Longarm takes a turn to charge, and loses it if it’s pinned or can’t see you', () => {
+  const t = floor(mine(2, 4), theirs('Longarm', 12, 4))
   endTurn(t)
   assert.equal(t.units[1].lock, 0)
   assert.equal(t.units[0].hp, 20)
