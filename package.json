@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "artifact": "npm run build && node scripts/preview.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "planet": "node --experimental-strip-types --no-warnings scripts/planet.mjs"
   },

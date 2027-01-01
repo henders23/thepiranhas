@@ -1,3 +1,4 @@
+import { store } from '../store.ts'
 import { music, play, setSound, sound, wake } from '../audio.ts'
 import { glyph, Globe, colorOf } from '../map/globe.ts'
 import * as C from '../rules/campaign.ts'
@@ -54,7 +55,7 @@ export class Game {
     return this.c!
   }
   private keep() {
-    if (this.c) localStorage.setItem(slot, C.save(this.c))
+    if (this.c) store.set(slot, C.save(this.c))
   }
   private back(which: 'ship' | 'globe') {
     this.root.dataset.back = which
@@ -81,14 +82,14 @@ export class Game {
     this.ship!.look('title')
     this.tags.innerHTML = ''
     music('title')
-    const old = C.load(localStorage.getItem(slot))
+    const old = C.load(store.get(slot))
     this.hud.innerHTML = `<main class="title"><h1>The<br>Piranhas</h1><p>The Concord runs the planet. You have five people, a stolen ship and a hole in the hull.</p>
       <nav>${old && !old.ending ? `<button class="main" data-go="continue">Continue <small>Week ${old.week}</small></button>` : ''}<button class="${old && !old.ending ? '' : 'main'}" data-go="new">New war</button><button data-go="help">How it works</button></nav></main>`
   }
   private newWar() {
     this.open(`<h2>New war</h2><p>You can lose this. When you do, start again and be louder somewhere else.</p>
       <div class="choices"><button data-go="begin" data-id="1"><b>Rag-tag</b><span>Smaller garrisons, and the Lattice grows more slowly. Start here.</span></button><button data-go="begin" data-id="0"><b>Hunted</b><span>The Concord at full strength.</span></button></div>
-      ${C.load(localStorage.getItem(slot)) ? '<p class="less">This replaces the war you’ve got going.</p>' : ''}`)
+      ${C.load(store.get(slot)) ? '<p class="less">This replaces the war you’ve got going.</p>' : ''}`)
   }
 
   // ---- The command deck ----
@@ -344,7 +345,7 @@ export class Game {
     music(c.ending === 'free' ? 'ending' : 'reckoning')
     const jobs = c.crew.reduce((n, m) => n + m.kills, 0)
     this.open(`<h2>${words[0]}</h2><p>${words[1]}</p><dl class="facts"><dt>Weeks</dt><dd>${c.week}</dd><dt>Free regions</dt><dd>${c.regions.filter(C.free).length} of 18</dd><dt>Dead</dt><dd>${c.dead.length ? c.dead.map((d) => d.name).join(', ') : 'Nobody'}</dd><dt>Still here</dt><dd>${c.crew.map((m) => m.name).join(', ') || 'Nobody'}${jobs ? `, with ${jobs} kills between them` : ''}</dd></dl><footer><button class="main" data-go="leave">Back to the title</button></footer>`, c.ending === 'free' ? 'won' : 'lost', true)
-    localStorage.removeItem(slot)
+    store.remove(slot)
   }
   help() {
     this.open(`<h2>How it works</h2><div class="help"><section><h3>The war</h3><p>Every week you can do two jobs. Then the week ends, your cells do what you told them to, and the Concord does what it likes.</p><p><b>Signature</b> is how easy you are to find. Jobs raise it, and alarms raise it more. From 40 a patrol might find you, and at 100 they will.</p><p><b>The Lattice</b> is their surveillance network. Lose all your chances to blow up the works, and it covers the planet. That’s the end.</p><p><b>Cells</b> are how you win. Train them, keep them hidden, and when five regions are ready, give the word.</p></section>
@@ -365,7 +366,7 @@ export class Game {
       else this.show()
     }
     switch (what) {
-      case 'continue': this.c = C.load(localStorage.getItem(slot)); return this.c ? this.show('planet') : this.title()
+      case 'continue': this.c = C.load(store.get(slot)); return this.c ? this.show('planet') : this.title()
       case 'new': return this.newWar()
       case 'begin': this.close(); this.c = C.begin((Math.random() * 2 ** 31) | 0, Number(id)); this.region = 'cairns'; return this.show('planet')
       case 'help': return this.help()

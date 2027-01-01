@@ -1,10 +1,11 @@
+import { store } from './store.ts'
 import type { Cue, Tactical } from './rules/tactics.ts'
 import { gunId } from './rules/units.ts'
 
 // Small and simple: every sound is a file, one tune plays at a time, and nothing starts until somebody's clicked.
 let context: AudioContext | undefined, out: GainNode, tune: HTMLAudioElement | undefined, playing = '', wanted = ''
 const heard = new Map<string, Promise<AudioBuffer | undefined>>()
-export const sound = { on: localStorage.getItem('piranhas.sound') !== 'off' }
+export const sound = { on: store.get('piranhas.sound') !== 'off' }
 export function wake() {
   if (context) return
   context = new AudioContext()
@@ -14,7 +15,7 @@ export function wake() {
 }
 export function setSound(on: boolean) {
   sound.on = on
-  localStorage.setItem('piranhas.sound', on ? 'on' : 'off')
+  store.set('piranhas.sound', on ? 'on' : 'off')
   if (!on) tune?.pause(), (playing = '')
   else if (wanted) music(wanted)
 }
