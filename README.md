@@ -27,7 +27,7 @@ It's made for a desktop browser with a mouse and keyboard, and needs WebGL 2. Th
 | `npm run planet` | Makes the planet again, after a change to `scripts/planet.mjs` |
 
 - `src/rules/` is the game itself, with no drawing in it: `tactics.ts` for missions, `campaign.ts` for the war.
-- `src/engine/` is the soldier animation, gunfire and lighting from Rangers.
+- `src/engine/` is how everybody moves and shoots, and the lighting. It started as the code from Rangers. The people and machines are made in Blender by `scripts/robots`.
 - `src/view/` is the mission and ship scenes. `src/map/` is the globe. `src/ui/` is everything you click.
 
 The plan, and what's left to do, is in [docs/design.md](docs/design.md). Where everything came from is in [NOTICES.md](NOTICES.md).

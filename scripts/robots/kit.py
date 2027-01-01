@@ -4,7 +4,7 @@ import bpy, bmesh, math
 import numpy as np
 from mathutils import Matrix, Vector, Euler
 
-KINDS = ['paint', 'trim', 'steel', 'dark', 'rubber', 'chrome', 'glow', 'cell', 'hazard', 'copper', 'cloth', 'tread']
+KINDS = ['paint', 'trim', 'steel', 'dark', 'rubber', 'chrome', 'glow', 'cell', 'hazard', 'copper', 'cloth', 'tread', 'coat', 'fabric', 'leather', 'glove', 'brass', 'skin', 'hair', 'eye', 'glass', 'cross', 'drape']
 rad = math.radians
 # How finely everything's cut. The engraving and the rounding of edges are painted on, so the shape only has to hold its outline.
 FINE = .72
@@ -56,8 +56,10 @@ class Part:
 
 class Kit:
     def __init__(self):
-        self.parts = []; self.bone = ''; self.size = (1, 1, 1); self.seed = 0
-    def on(self, bone): self.bone = bone; return self
+        self.parts = []; self.bone = ''; self.size = (1, 1, 1); self.seed = 0; self.soft = None; self.solo = False
+    def on(self, bone, soft=None, solo=False):
+        "`soft` shares a part between bones: [(bone, height), …] down its length. `solo` keeps it off the other side."
+        self.bone = bone; self.soft = soft; self.solo = solo; return self
     def add(self, kind, bm, at=(0, 0, 0), r=(0, 0, 0), bevel=0.0, seg=2, sharp=32, tint=None, scale=(1, 1, 1)):
         if bevel:
             bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
@@ -68,14 +70,14 @@ class Kit:
         bm.transform(Matrix.Diagonal((*self.size, 1)) @ m)
         self.seed += 1
         p = Part(self.bone, kind, bm, sharp); p.tint = (self.seed * 0.618) % 1 if tint is None else tint
-        self.parts.append(p)
+        p.soft, p.solo = self.soft, self.solo; self.parts.append(p)
         return self
     # ---- Solid bits ----
     def form(self, kind, f, n=20, steps=12, v0=0.0, v1=1.0, cap=True, off=0.0, **k):
         n, steps = less(n, 8), less(steps, 6); bm = bmesh.new(); rows = []
         for j in range(steps + 1):
             v = v0 + (v1 - v0) * j / steps
-            rows.append([bm.verts.new(f.at(360 * i / n, v, off)) for i in range(n)])
+            rows.append([bm.verts.new(f.at(360 * i / n, v, off(360 * i / n, v) if callable(off) else off)) for i in range(n)])
         for a, b in zip(rows, rows[1:]):
             for i in range(n): bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
         if cap:
@@ -193,6 +195,26 @@ class Kit:
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         if sum((f.normal.dot(f.calc_center_median() - Vector(p[min(len(p) - 1, 1)])) for f in list(bm.faces)[:n]), 0) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces)
         return self.add(kind, bm, sharp=80, **k)
+    def strap(self, kind, points, wide, thick, mid=(0, None, 0), steps=0, **k):
+        "A flat strap through some points, lying on whatever's inside it: its back is towards `mid` (None follows the strap)."
+        p = [Vector(q) for q in curve(points, steps or max(7, len(points) * 4))]; bm = bmesh.new(); rows = []
+        for i, c in enumerate(p):
+            d = (p[min(i + 1, len(p) - 1)] - p[max(i - 1, 0)]).normalized(); n = c - Vector([c[j] if m is None else m for j, m in enumerate(mid)])
+            n = (n - d * n.dot(d)).normalized(); x = n.cross(d).normalized() * wide / 2; t = n * thick
+            rows.append([bm.verts.new(q) for q in (c - x, c + x, c + x * .96 + t, c - x * .96 + t)])
+        for A, B in zip(rows, rows[1:]):
+            for i in range(4): bm.faces.new((A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i]))
+        bm.faces.new(rows[0]); bm.faces.new(rows[-1]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        return self.add(kind, bm, sharp=40, **k)
+    def buckle(self, f, a, v, w=.04, h=.035, off=.014, kind='steel', tilt=0.0):
+        at = f.at(a, v, off); r = (0, rad(a), tilt)
+        return self.box(kind, w, h, .008, at, r, b=.003).box('dark', w * .55, h * .5, .012, at, r, b=.002)
+    def pouch(self, kind, f, a, v, w, h, d, off=.0, flap=True, tilt=0.0, r0=0.0):
+        "A pouch on a belt, with a flap and a stud."
+        at = f.at(a, v, off + d / 2); r = (r0, rad(a), tilt); m = Matrix.Translation(at) @ turn(r)
+        self.box(kind, w, h, d, at, r, b=.008, top=(.94, .9))
+        if flap: self.box(kind, w * 1.05, h * .42, d * 1.06, m @ Vector((0, h * .32, d * .03)), r, b=.006).rod('brass', .005, .006, m @ Vector((0, h * .17, d * .57)), (r[0] + math.pi / 2, r[1], 0), n=8, b=.001)
+        return self
     # ---- Bits they've all got ----
     def joint(self, rr, w, at=(0, 0, 0)):
         "A hub across x: a dark drum, a bright cap each end, and a bolt in the middle of it."

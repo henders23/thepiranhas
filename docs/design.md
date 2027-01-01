@@ -67,7 +67,13 @@ Profiles are in `src/rules/units.ts`, what they do is in `src/rules/tactics.ts`,
 2. `python scripts/robots/build.py <work> picket --look` takes a quick picture. Without `--look` it paints and bakes, which takes a minute or two.
 3. `node scripts/robots/thin.mjs <work>` packs it into `public/robots`.
 
-**Graphics.** `src/view/quality.ts` has the steps from high to low. On auto it watches how long frames take and moves between them. No step changes a shader, so nothing stalls mid-fight.
+**The people.** A person's a body, a head and a gun, made the same way and moved by one set of bones, fingers included (`src/engine/soldier.ts`). There's one body for each trade and each of the Concord's soldiers (`crew.py`), and a head for everybody who might join, made to match their portrait (`heads.py`). A new name in `src/rules/people.ts` needs a head there too, or they get the prisoner's.
+
+Each gun in `guns.py` says how it's held: where each palm goes, which way the fingers point and how far each joint closes. The rifle's held under the barrel, the sniper's wrist and fore-end are wrapped, the pulse gun has a front handle, the cannon hangs at the hip from a top handle, and the pistol leaves a hand for the shield. `carries` in `soldier.ts` is where each one goes between shots. Fingers stay off the trigger until there's something to shoot.
+
+To change one, in the same work folder: `python scripts/robots/crewbuild.py <work> medic --look` for a picture, the same without `--look` to bake it, then `node scripts/robots/thin.mjs <work> people` to pack it into `public/people`. A body takes about two minutes, a head ten seconds.
+
+**Graphics.** People and machines drop to half their triangles or fewer on the board, and their pictures are at most 1,024 wide on medium and 512 on low. `src/view/quality.ts` has the steps from high to low. On auto it watches how long frames take and moves between them. No step changes a shader, so nothing stalls mid-fight.
 
 ## The story
 
@@ -104,9 +110,9 @@ The rules are in `src/rules/fight.ts`, the screen in `src/ui/fight.ts` and the v
 
 | From | What |
 | --- | --- |
-| Rangers | Soldiers, animation, gunfire, blood, deck kit and lighting, portraits, music and sound. Line of sight, cover and enemy judgement in the rules |
+| Rangers | How soldiers move, gunfire, blood, deck kit and lighting, portraits, music and sound. Line of sight, cover and enemy judgement in the rules |
 | Rangers, older version | The previous Kestrel, now the *Redbelly* |
-| New here | Stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research, the planet Ostra and its map, and all the screens |
+| New here | Everybody's bodies, heads and guns, the machines, stealth, swarm, graze, carrying the wounded, all ten maps, the campaign, cells, governors, the ship's rooms, research, the planet Ostra and its map, and all the screens |
 
 ## Balance so far
 

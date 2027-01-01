@@ -14,7 +14,7 @@ import { bodyScale } from '../engine/soldierMotion.ts'
 import { dress } from './dress.ts'
 import { workshop } from './light.ts'
 import { Around } from './around.ts'
-import { fullSize } from '../engine/sculpt.ts'
+import { detail } from '../engine/sculpt.ts'
 import { Quality, type Choice } from './quality.ts'
 
 const larger = 2.3
@@ -124,7 +124,7 @@ export class BattleView {
   // Take up whatever the quality's set to.
   private tune() {
     const { step } = this.quality, { shadow } = this.key
-    fullSize(step.name === 'high')
+    detail(step.name)
     this.finish.edges(step.samples)
     this.finish.airy = step.air
     if (shadow.mapSize.x !== step.shadow) {
@@ -168,7 +168,7 @@ export class BattleView {
     const t = this.t!
     fill.value = 0.56
     outline.value = 0.3
-    muster(t.units, false)
+    muster(t.units)
     t.units.forEach((u, i) => {
       let a = this.actors[i]
       if (!a) {
@@ -178,7 +178,7 @@ export class BattleView {
         this.actors[i] = a = { group, ring, facing: Math.atan2(u.face[0], u.face[1]) }
       }
       if (!a.model) {
-        const model = soldier(u, false)
+        const model = soldier(u)
         if (model) {
           a.model = model as Actor['model']
           a.group.add(model.holder)

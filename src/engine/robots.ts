@@ -112,14 +112,23 @@ function carry(r: Rig, p: Pose, phase: number, k: Build, twist = 0) {
   return { at, aim, down, s, still, beat, limp: smooth((p.fall - 0.25) / 0.4) }
 }
 // An arm from its shoulder to wherever the hand has to be, with the elbow out to the side.
-function arm(r: Rig, k: Build, q: number, hand: T.Vector3, pole = v3(q * 0.75, -0.75, -0.45)) {
-  const n = q < 0 ? 'l' : 'r', from = r.point('chest', [q * 0.212 * k.wide, 0.235 * k.tall, 0])
-  r.limb(n + 'arm', n + 'fore', from, hand, reach.arm * k.tall, reach.fore * k.tall, pole)
-  r.hang(n + 'hand', n + 'fore', [0, -0.235 * k.tall, 0], turn(0.15, 0, 0))
+// `hold` is what the hand's round: which way the fingers and the palm point on the gun, and whether it's a handle, which
+// goes through the fist, or a flat, which lies along the palm. How much it's let go is `slack`.
+type Hold = { on: string; f: P3; n: P3; flat?: boolean; slack?: number }
+function arm(r: Rig, k: Build, q: number, hand: T.Vector3, hold: Hold, pole = v3(q * 0.75, -0.75, -0.45)) {
+  const n = q < 0 ? 'l' : 'r', from = r.point('chest', [q * 0.212 * k.wide, 0.235 * k.tall, 0]), on = r.seats[hold.on].q, slack = hold.slack ?? 0
+  const f = v3(...hold.f).applyQuaternion(on).normalize(), palm = v3(...hold.n).applyQuaternion(on)
+  palm.addScaledVector(f, -palm.dot(f)).normalize()
+  const lie = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(v3().crossVectors(f, palm), f.clone().negate(), palm.clone().negate()))
+  const wrist = v3(0, (hold.flat ? 0.066 : 0.112) * k.tall, (hold.flat ? 0.018 : 0.032) * k.wide).applyQuaternion(lie).multiplyScalar(1 - slack).add(hand)
+  const end = r.limb(n + 'arm', n + 'fore', from, wrist, reach.arm * k.tall, 0.235 * k.tall, pole)
+  r.put(n + 'hand', end, lie.slerp(r.seats[n + 'fore'].q, slack))
   // The pad follows the arm about a third of the way up.
   const out = clamp(v3().subVectors(hand, from).dot(v3(0, 0, 1).applyQuaternion(r.seats.chest.q)) / (0.5 * k.tall), -1, 1)
   r.hang(n + 'pad', 'chest', [q * 0.212 * k.wide, 0.245 * k.tall, 0], turn(-0.35 * out, 0, q * -0.18))
 }
+// Round a pistol grip, with the thumb up. And under a barrel, with the fingers coming up the far side.
+const trigger: Hold = { on: 'gun', f: [-0.1, -0.24, 1], n: [-1, 0, 0] }, under: Hold = { on: 'gun', f: [0.8, 0.12, 0.6], n: [-0.1, 1, 0.05], flat: true }
 // It lets go of whatever it was holding, and that ends up flat on the floor beside it.
 function letGo(r: Rig, k: Build, c: ReturnType<typeof carry>) {
   const g = r.seats.gun, k2 = c.limp
@@ -134,7 +143,7 @@ function shoulder(r: Rig, p: Pose, k: Build, c: ReturnType<typeof carry>, ready:
   letGo(r, k, c)
   for (const q of pair) {
     const hand = r.point('gun', q > 0 ? hold : fore).lerp(v3(q * (0.5 + 0.08 * p.style) * k.tall, 0.06, -0.72 * k.tall + 0.2 * q), q < 0 ? c.limp : 0)
-    arm(r, k, q, hand)
+    arm(r, k, q, hand, q > 0 ? trigger : { ...under, slack: c.limp })
   }
 }
 
@@ -144,7 +153,7 @@ const picket: Design = {
   tall: 1.78, muzzle: ['gun', [0, 0.005, 0.6]],
   drive(r, p, phase) {
     const c = carry(r, p, phase, line, -0.3 * firing(p))
-    shoulder(r, p, line, c, [0.1, 0.27, 0.27], [0.07, 0.09, 0.25], [0, -0.05, -0.08], [-0.01, -0.03, 0.18])
+    shoulder(r, p, line, c, [0.1, 0.27, 0.27], [0.07, 0.09, 0.25], [0, -0.06, -0.072], [0, -0.03, 0.2])
   },
 }
 
@@ -154,7 +163,7 @@ const longarm: Design = {
   tall: 1.98, muzzle: ['gun', [0, 0.02, 0.98]],
   drive(r, p, phase) {
     const c = carry(r, p, phase, thin, -0.35 * firing(p))
-    shoulder(r, p, thin, c, [0.1, 0.25, 0.3], [0.06, 0.07, 0.27], [0, -0.06, -0.1], [-0.01, -0.045, 0.24])
+    shoulder(r, p, thin, c, [0.1, 0.25, 0.3], [0.06, 0.07, 0.27], [0, -0.065, -0.1], [0, -0.036, 0.24])
     // It has to charge, and you can see it do it.
     if (r.look && p.fireTime >= 0) r.look.power.value *= 1 + 2.4 * smooth(p.fireTime / 0.29) * (1 - smooth((p.fireTime - 0.29) / 0.2))
   },
@@ -169,11 +178,11 @@ const rampart: Design = {
     // The shield stays up and square to you. It only leans out of the way to shoot.
     const held = r.point('chest', c.at(-0.13 - 0.08 * open, 0.04, 0.4 - 0.05 * p.hit)), yaw = 0.1 + 0.28 * open
     r.put('shield', held.clone().setY(Math.max(0.82, held.y)).lerp(v3(-0.55, 0.08, 0.1), c.down), turn(-0.06 + 0.05 * p.run - 0.25 * p.hit, -yaw).slerp(turn(-Math.PI / 2 + 0.06, 0.5 * c.s), c.down))
-    arm(r, broad, -1, r.point('shield', [0, 0.02, -0.09]).lerp(v3(-0.58, 0.08, -0.5), c.limp))
+    arm(r, broad, -1, r.point('shield', [0, 0.02, -0.09]).lerp(v3(-0.58, 0.08, -0.5), c.limp), { on: 'shield', f: [0.2, -0.1, 1], n: [1, 0, -0.2], slack: c.limp })
     const low = 1 - c.aim, [x, y, z] = c.at(mix(0.2, 0.235, low), mix(0.21, -0.06, low), mix(0.36, 0.2, low))
     r.hang('gun', 'chest', [x, y - 0.1 * c.down, z - 0.06 * p.kick], turn(0.4 * low - p.pitch - 0.08 * p.kick, -0.08, 0))
     letGo(r, broad, c)
-    arm(r, broad, 1, r.point('gun', [0, -0.05, -0.07]))
+    arm(r, broad, 1, r.point('gun', [0, -0.065, -0.07]), trigger)
   },
 }
 
@@ -188,8 +197,8 @@ const walker: Design = {
     r.hang('gun', 'chest', [x, y, z - 0.05 * p.kick], turn(0.16 * low - p.pitch - 0.02 * p.kick - 0.05 * p.run, 0.12 - 0.3 * low - 0.4 * c.down, 0))
     letGo(r, huge, c)
     r.hang('spin', 'gun', [0, 0, 0.3], turn(0, 0, p.fireTime >= 0 ? 26 * p.fireTime * p.fireTime : 0))
-    arm(r, huge, 1, r.point('gun', [0.02, -0.08, -0.19]), v3(0.7, -0.3, -0.7))
-    arm(r, huge, -1, r.point('gun', [-0.09, 0.17, 0.1]).lerp(v3(-0.75, 0.12, -0.85), c.limp))
+    arm(r, huge, 1, r.point('gun', [0, -0.11, -0.215]), trigger, v3(0.7, -0.3, -0.7))
+    arm(r, huge, -1, r.point('gun', [-0.1, 0.17, 0.1]).lerp(v3(-0.75, 0.12, -0.85), c.limp), { on: 'gun', f: [0.1, -0.2, 1], n: [0, -1, -0.2], slack: c.limp })
   },
 }
 
@@ -291,7 +300,7 @@ export function resting() {
 
 const ours = new T.Color(0x7fd6ff), theirs = new T.Color(0xff4326)
 export function robot(kind: RobotKind, own: () => boolean, share: { fill: { value: number }; outline: { value: number } }, thin: (o: T.Mesh) => void) {
-  const body = bodyOf(kind)
+  const body = bodyOf('robots/' + kind)
   if (!body) return
   const design = robots[kind], names = body.bones, rig = new Rig(), side = { value: theirs.clone() }
   const { mat, look } = skin(body, { ...share, side }), holder = new T.Group(), muzzle = new T.Object3D()
